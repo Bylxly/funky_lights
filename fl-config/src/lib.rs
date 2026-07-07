@@ -101,7 +101,7 @@ impl Fixture {
 }
 
 
-
+#[derive(Clone)]
 pub struct BandEnergies {
     sub_bass: f32,
     bass: f32,
@@ -143,6 +143,7 @@ impl BandEnergies {
     }
 }
 
+#[derive(Clone)]
 pub struct BandConfig {
     min: f32,
     max: f32,
@@ -162,10 +163,24 @@ impl BandConfig {
     }
 }
 
+#[derive(Clone)]
 pub struct AudioConfig {
     sample_rate: u32,
     buffer_size: u32,
-    smoothing_factor: f32,
+    smoothing_sub_bass: f32,
+    smoothing_bass: f32,
+    smoothing_mid: f32,
+    smoothing_high: f32,
+    drop_threshold: f32,
+    drop_factor: f32,
+    drop_min_high_frames: u32,
+    strobe_duration_frames: u32,
+    flux_sensitivity: f32,
+    flux_window_frames: u32,
+    flux_peak_decay: f32,
+    flux_threshold_floor: f32,
+    kick_refractory_frames: u32,
+    fft_window_frames: u32,
     device: String,
     sub_bass: BandConfig,
     bass: BandConfig,
@@ -177,7 +192,20 @@ impl AudioConfig {
     pub fn new(
         sample_rate: u32,
         buffer_size: u32,
-        smoothing_factor: f32,
+        smoothing_sub_bass: f32,
+        smoothing_bass: f32,
+        smoothing_mid: f32,
+        smoothing_high: f32,
+        drop_threshold: f32,
+        drop_factor: f32,
+        drop_min_high_frames: u32,
+        strobe_duration_frames: u32,
+        flux_sensitivity: f32,
+        flux_window_frames: u32,
+        flux_peak_decay: f32,
+        flux_threshold_floor: f32,
+        kick_refractory_frames: u32,
+        fft_window_frames: u32,
         device: String,
         sub_bass: BandConfig,
         bass: BandConfig,
@@ -186,7 +214,20 @@ impl AudioConfig {
         Self{
             sample_rate,
             buffer_size,
-            smoothing_factor,
+            smoothing_sub_bass,
+            smoothing_bass,
+            smoothing_mid,
+            smoothing_high,
+            drop_threshold,
+            drop_factor,
+            drop_min_high_frames,
+            strobe_duration_frames,
+            flux_sensitivity,
+            flux_window_frames,
+            flux_peak_decay,
+            flux_threshold_floor,
+            kick_refractory_frames,
+            fft_window_frames,
             device,
             sub_bass,
             bass,
@@ -203,8 +244,60 @@ impl AudioConfig {
         self.buffer_size
     }
 
-    pub fn get_smoothing_factor(&self) -> f32 {
-        self.smoothing_factor
+    pub fn get_smoothing_sub_bass(&self) -> f32 {
+        self.smoothing_sub_bass
+    }
+
+    pub fn get_smoothing_bass(&self) -> f32 {
+        self.smoothing_bass
+    }
+
+    pub fn get_smoothing_mid(&self) -> f32 {
+        self.smoothing_mid
+    }
+
+    pub fn get_smoothing_high(&self) -> f32 {
+        self.smoothing_high
+    }
+
+    pub fn get_drop_threshold(&self) -> f32 {
+        self.drop_threshold
+    }
+
+    pub fn get_drop_factor(&self) -> f32 {
+        self.drop_factor
+    }
+
+    pub fn get_drop_min_high_frames(&self) -> u32 {
+        self.drop_min_high_frames
+    }
+
+    pub fn get_strobe_duration_frames(&self) -> u32 {
+        self.strobe_duration_frames
+    }
+
+    pub fn get_flux_sensitivity(&self) -> f32 {
+        self.flux_sensitivity
+    }
+
+    pub fn get_flux_window_frames(&self) -> u32 {
+        self.flux_window_frames
+    }
+
+    pub fn get_flux_peak_decay(&self) -> f32 {
+        self.flux_peak_decay
+    }
+
+    pub fn get_flux_threshold_floor(&self) -> f32 {
+        self.flux_threshold_floor
+    }
+
+    pub fn get_kick_refractory_frames(&self) -> u32 {
+        self.kick_refractory_frames
+    }
+
+    pub fn get_fft_window_frames(&self) -> u32 {
+        self.fft_window_frames
     }
 
     pub fn get_device(&self) -> &str {

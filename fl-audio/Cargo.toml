@@ -1,0 +1,11 @@
+[package]
+name = "fl-audio"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cpal = "0.17.3"
+rustfft = "6.4.1"
+num-complex = "0.4.6"
+thiserror = "2.0.18"
+fl-config = { path = "../fl-config" }

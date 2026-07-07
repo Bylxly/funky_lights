@@ -49,15 +49,88 @@ impl TryFrom<RawAudioConfig> for AudioConfig {
                 reason: "needs to be greater than 0".into()});
         }
         
-        if value.smoothing_factor > 1.0 || value.smoothing_factor < 0.0 {
-            return Err(InvalidValue {field: "smoothing_factor".into(),
-                reason: "needs to be beween 0.0 and 1.0".into()})
+        if value.smoothing_sub_bass > 1.0 || value.smoothing_sub_bass < 0.0 {
+            return Err(InvalidValue {field: "smoothing_sub_bass".into(),
+                reason: "needs to be between 0.0 and 1.0".into()})
+        }
+
+        if value.smoothing_bass > 1.0 || value.smoothing_bass < 0.0 {
+            return Err(InvalidValue {field: "smoothing_bass".into(),
+                reason: "needs to be between 0.0 and 1.0".into()})
+        }
+
+        if value.smoothing_mid > 1.0 || value.smoothing_mid < 0.0 {
+            return Err(InvalidValue {field: "smoothing_mid".into(),
+                reason: "needs to be between 0.0 and 1.0".into()})
+        }
+
+        if value.smoothing_high > 1.0 || value.smoothing_high < 0.0 {
+            return Err(InvalidValue {field: "smoothing_high".into(),
+                reason: "needs to be between 0.0 and 1.0".into()})
+        }
+        
+        if value.drop_threshold > 1.0 || value.drop_threshold < 0.0 {
+            return Err(InvalidValue {field: "drop_threshold".into(),
+                reason: "needs to be between 0.0 and 1.0".into()})
+        }
+        
+        if value.drop_factor > 1.0 || value.drop_factor < 0.0 {
+            return Err(InvalidValue {field: "drop_factor".into(),
+                reason: "needs to be between 0.0 and 1.0".into()})
+        }
+        
+        if value.drop_min_high_frames == 0 {
+            return Err(InvalidValue {field: "drop_min_high_frames".into(),
+                reason: "needs to be greater than 0".into()});
+        }
+
+        if value.strobe_duration_frames == 0 {
+            return Err(InvalidValue {field: "strobe_duration_frames".into(),
+                reason: "needs to be greater than 0".into()});
+        }
+
+        if value.flux_sensitivity <= 0.0 {
+            return Err(InvalidValue {field: "flux_sensitivity".into(),
+                reason: "needs to be greater than 0".into()});
+        }
+
+        if value.flux_window_frames == 0 {
+            return Err(InvalidValue {field: "flux_window_frames".into(),
+                reason: "needs to be greater than 0".into()});
+        }
+
+        if value.flux_peak_decay <= 0.0 || value.flux_peak_decay > 1.0 {
+            return Err(InvalidValue {field: "flux_peak_decay".into(),
+                reason: "needs to be between 0.0 (exclusive) and 1.0".into()});
+        }
+
+        if value.fft_window_frames == 0 {
+            return Err(InvalidValue {field: "fft_window_frames".into(),
+                reason: "needs to be greater than 0".into()});
+        }
+
+        if value.flux_threshold_floor < 0.0 || value.flux_threshold_floor > 1.0 {
+            return Err(InvalidValue {field: "flux_threshold_floor".into(),
+                reason: "needs to be between 0.0 and 1.0".into()});
         }
 
         Ok(AudioConfig::new(
             value.sample_rate,
             value.buffer_size,
-            value.smoothing_factor,
+            value.smoothing_sub_bass,
+            value.smoothing_bass,
+            value.smoothing_mid,
+            value.smoothing_high,
+            value.drop_threshold,
+            value.drop_factor,
+            value.drop_min_high_frames,
+            value.strobe_duration_frames,
+            value.flux_sensitivity,
+            value.flux_window_frames,
+            value.flux_peak_decay,
+            value.flux_threshold_floor,
+            value.kick_refractory_frames,
+            value.fft_window_frames,
             value.device,
             BandConfig::new(value.sub_bass.min, value.sub_bass.max),
             BandConfig::new(value.bass.min, value.bass.max),

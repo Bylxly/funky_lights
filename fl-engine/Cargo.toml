@@ -1,0 +1,8 @@
+[package]
+name = "fl-engine"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+fl-config = { path = "../fl-config" }
+fl-dmx = { path = "../fl-dmx"}

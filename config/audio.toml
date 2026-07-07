@@ -1,11 +1,37 @@
-sample_rate = 44100
-buffer_size = 1024
-device      = "default"
-smoothing_factor   = 0.8
+sample_rate           = 44100
+buffer_size           = 1024
+# smoothing_sub_bass is the envelope release per frame for the kick flash
+# (higher = longer fade-out; 0.5 = sharp ~50-70 ms flash)
+smoothing_sub_bass    = 0.5
+smoothing_bass        = 0.2
+smoothing_mid         = 0.85
+smoothing_high        = 0.9
+drop_threshold        = 0.6
+drop_factor           = 0.4
+drop_min_high_frames  = 10
+strobe_duration_frames = 8
+
+# --- kick detection (tuned via fl-audio/tests/harness.rs, see metrics_report) ---
+# multiplier on the flux median for the adaptive threshold
+flux_sensitivity       = 2.0
+# frames of flux history for the median threshold (~1 s at 43 fps)
+flux_window_frames     = 43
+# per-frame decay of the tracked flux peak; controls how fast the
+# detector adapts to volume changes (~3 s half-life)
+flux_peak_decay        = 0.995
+# threshold floor as fraction of the recent flux peak; rejects basslines
+# and noise, kicks quieter than this fraction of the loudest kick are ignored
+flux_threshold_floor   = 0.35
+# frames the gate stays shut after a kick so its tail cannot re-trigger
+kick_refractory_frames = 6
+# FFT window length in buffers (2 = 2048 samples, 50 % overlap)
+fft_window_frames      = 2
+
+device                = "default"
 
 [sub_bass]
-min = 20.0
-max = 60.0
+min = 40.0
+max = 80.0
 
 [bass]
 min = 60.0

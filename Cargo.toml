@@ -6,10 +6,12 @@ edition = "2024"
 [workspace]
 members = [
     "fl-dmx",
-    "fl-config", "fl-audio",
+    "fl-config", "fl-audio", "fl-engine",
 ]
 
 [dependencies]
 fl-dmx    = { path = "fl-dmx" }
 fl-config = { path = "fl-config" }
 fl-audio = { path = "fl-audio" }
+fl-engine = { path = "fl-engine" }
+

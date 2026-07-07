@@ -17,17 +17,17 @@ label         = "PAR 1"
 start_address = 1
 profile       = "PAR RGBW 8ch"
 
-[[fixtures]]
-label         = "PAR 2"
-start_address = 9
-profile       = "PAR RGBW 8ch"
+#[[fixtures]]
+#label         = "PAR 2"
+#start_address = 9
+#profile       = "PAR RGBW 8ch"
 
-[[fixtures]]
-label         = "PAR 3"
-start_address = 17
-profile       = "PAR RGBW 8ch"
+#[[fixtures]]
+#label         = "PAR 3"
+#start_address = 17
+#profile       = "PAR RGBW 8ch"
 
-[[fixtures]]
-label         = "PAR 4"
-start_address = 25
-profile       = "PAR RGBW 8ch"
+#[[fixtures]]
+#label         = "PAR 4"
+#start_address = 25
+#profile       = "PAR RGBW 8ch"
