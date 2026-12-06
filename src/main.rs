@@ -17,7 +17,8 @@ fn main() {
         .expect("Failed to load audio config");
 
     let band_energies = Arc::new(Mutex::new(BandEnergies::new()));
-    let _analyzer = AudioAnalyzer::new(audio_config.clone(), Arc::clone(&band_energies));
+    let _analyzer = AudioAnalyzer::new(audio_config.clone(), Arc::clone(&band_energies))
+        .expect("Failed to start audio input");
 
     let dmx_controller = unsafe { DmxController::new() }.unwrap();
 

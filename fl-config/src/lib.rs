@@ -240,6 +240,12 @@ impl AudioConfig {
         self.sample_rate
     }
 
+    /// Overrides the configured sample rate, e.g. when the audio device
+    /// only runs at a different rate than `audio.toml` asks for.
+    pub fn set_sample_rate(&mut self, sample_rate: u32) {
+        self.sample_rate = sample_rate;
+    }
+
     pub fn get_buffer_size(&self) -> u32 {
         self.buffer_size
     }
