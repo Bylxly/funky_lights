@@ -1,0 +1,250 @@
+# 🎵 FunkyLights – Musikgesteuerte Lichtanlage in Rust
+
+> **Lies diese Datei zu Beginn jedes neuen Chats in diesem Projekt.**
+> Rolle von Claude: Planungspartner & Architekt – kein Code generieren,
+> sondern Entscheidungen durchdenken, Stolperstellen aufzeigen, Richtung geben.
+
+---
+
+## Projektziel
+
+Ein in **Rust** geschriebenes System, das auf einem **Raspberry Pi** läuft und:
+- Musik über **Spotify Connect** oder **Bluetooth Audio** empfängt
+- Den Audio-Stream **per FFT analysiert** (Frequenzkanäle, keine reine Beat-Detection)
+- **PAR-Scheinwerfer** über einen **USB→DMX-Adapter** ansteuert
+- Eine **responsive Web-App** als Steuerung für das Handy bereitstellt (auch mobil/Hotspot)
+- Sowohl **vollautomatisch** auf Musik reagiert, als auch **manuelle Szenen/Overrides** erlaubt
+- Szenen werden **persistent gespeichert** (SQLite oder TOML – noch offen)
+
+---
+
+## Hardware
+
+| Komponente | Details |
+|---|---|
+| Computer | Raspberry Pi 3B/3B+ (evtl. später Pi 5) |
+| DMX-Adapter | USB→DMX via FTDI (VID 0x0403, PID 0x6001) – **funktioniert bereits** |
+| Fixtures | 4–6× PAR-Scheinwerfer, **8-Kanal-Modus** |
+| Audio Output | Bluetooth-Box oder Aux |
+| Audio Input (Analyse) | Interner Audio-Loopback vom Stream |
+| Netzwerk | WLAN oder **Pi als Hotspot** (mobiler Betrieb) |
+
+---
+
+## Fixture-Profil (PAR, 8-Kanal)
+
+| Kanal (Offset) | Funktion |
+|---|---|
+| 0 | Dimmer |
+| 1 | Red |
+| 2 | Green |
+| 3 | Blue |
+| 4 | White |
+| 5 | Programme |
+| 6 | Macro Mode |
+| 7 | Strobe |
+
+---
+
+## DMX-Code (fl-dmx)
+
+- Verwendet `libftdi1-sys` direkt (kein `serialport`)
+- `DmxController`: verwaltet FTDI-Kontext, DMX-Universe `[u8; 513]`, eigener Sender-Thread mit Break/MAB-Timing
+- Low-level API: `set_channel` / `set_channels` / `clear` – bewusst **kein** `DmxFixture`-Struct.
+  Die Fixture→Kanal-Übersetzung liegt in `fl-engine::mapping` (siehe Architekturentscheidung), damit `fl-dmx` keine Abhängigkeit zu `fl-config` bekommt
+- **Bug gefixt:** `set_channel` nutzt `universe[channel]` (1-basiert, universe[0] = Startcode)
+
+---
+
+## Nutzer & Kontext
+
+- **Rust-Kenntnisse:** Mittelstufe (Grundlagen sitzen), Java-Background
+- **Lernziel:** Rust durch das Projekt vertiefen – selbst entwickeln
+- **Rolle von Claude:** Planung, Architektur, Hinweise auf Stolperstellen – kein Code
+- **Zielgruppe:** Eigener Gebrauch (Partys, Events, Heimkino etc.)
+- **Open Source:** Mögliche Option wenn Projekt gut wird – Best Practices von Anfang an
+
+---
+
+## Systemarchitektur
+
+```
+┌─────────────────────────────────────────────────────┐
+│                  Raspberry Pi                       │
+│                                                     │
+│  ┌─────────────┐     ┌──────────────────────────┐  │
+│  │   Audio     │     │     Rust Core Engine      │  │
+│  │  (Spotify   │────▶│  ┌────────────────────┐  │  │
+│  │  Connect /  │     │  │  FFT-Analyser      │  │  │
+│  │  Bluetooth) │     │  │  (rustfft / cpal)  │  │  │
+│  └─────────────┘     │  └────────┬───────────┘  │  │
+│                       │           │               │  │
+│  ┌─────────────┐     │  ┌────────▼───────────┐  │  │
+│  │  Web-App    │     │  │  Light Engine      │  │  │
+│  │  (axum /    │◀───▶│  │  Szenen, Cues,    │  │  │
+│  │  WebSocket) │     │  │  Auto-Modus,       │  │  │
+│  └─────────────┘     │  │  Persistenz        │  │  │
+│        ▲              │  └────────┬───────────┘  │  │
+│        │              │           │               │  │
+│  📱 Handy             │  ┌────────▼───────────┐  │  │
+│  (Hotspot /           │  │  DMX-Output        │  │  │
+│   WLAN)               │  │  (fl-dmx)          │  │  │
+│                       │  └────────────────────┘  │  │
+│                       └──────────────────────────┘  │
+└──────────────────────────────┬──────────────────────┘
+                               │ USB
+                        🔆 4–6× PAR-Scheinwerfer
+```
+
+---
+
+## Workspace-Struktur (aktueller Stand)
+
+```
+funky_lights/
+├── Cargo.toml              # Workspace-Root ([package] + [workspace])
+├── src/
+│   └── main.rs             # Binary: verdrahtet AudioAnalyzer + Engine + DmxController
+├── config/
+│   ├── fixtures.toml       # Fixture-Profile + Instanzen (TOML)
+│   └── audio.toml          # Audio-/FFT-/Kick-/Drop-Parameter (TOML)
+├── fl-config/              # ✅ Fertig
+│   └── src/
+│       ├── lib.rs           # ChannelDef, FixtureProfile, Fixture, ConfigError
+│       │                    # BandEnergies, BandConfig, AudioConfig
+│       ├── raw.rs           # RawConfig, RawFixtureProfile, RawAudioConfig, ...
+│       ├── convert.rs       # TryFrom Raw→Validated
+│       └── loader.rs        # load_fixture_config(), load_audio_config()
+├── fl-dmx/                 # ✅ Fertig
+│   └── src/
+│       └── lib.rs           # DmxController (FTDI), Universe [u8;513], Sender-Thread
+├── fl-audio/               # ✅ Fertig
+│   ├── src/
+│   │   ├── lib.rs           # AudioAnalyzer, cpal-Stream, Arc<Mutex<BandEnergies>>
+│   │   ├── pipeline.rs      # Pipeline + FrameOutput (offline-fähig, für Harness)
+│   │   ├── fft.rs           # SpectralAnalyzer: Hann, FFT, Flux, adaptiver Threshold, Gate
+│   │   └── norm.rs          # Normalizer: Envelope-Follower + adaptive Peak-Norm
+│   └── tests/
+│       └── harness.rs       # Offline-Test-Harness: synthetische Kicks + Metriken
+└── fl-engine/              # 🔄 fast fertig
+    └── src/
+        ├── lib.rs           # Engine-Render-Loop, Strobe-Handling, set_scene()
+        ├── scene.rs         # Scene, FixtureAssignment, FrequencyResponse
+        ├── mapping.rs       # apply_assignment: Bänder→DMX-Kanäle
+        ├── drop.rs          # DropDetector (Energie-History)
+        └── db.rs            # (leer – Platzhalter für Szenen-Persistenz)
+```
+
+---
+
+## Geplante Crates / Bibliotheken
+
+| Aufgabe | Crate |
+|---|---|
+| Audio-Capture (Loopback) | `cpal` |
+| FFT-Analyse | `rustfft` |
+| DMX über FTDI | `libftdi1-sys` – bestehender Code |
+| Web-Server (REST + WS) | `axum` |
+| Async Runtime | `tokio` |
+| Serialisierung | `serde` / `serde_json` |
+| Persistenz (Szenen) | `sqlx` (SQLite) oder TOML – **noch offen** |
+| Bluetooth Audio (Pi-seitig) | System: `bluez` + `pipewire`/`pulseaudio` |
+| Spotify Connect | System: `librespot` (eigenständiger Prozess) |
+| Logging | `tracing` |
+| Konfiguration | `toml` + `serde` |
+| Pi als Hotspot | System: `hostapd` + `dnsmasq` |
+
+---
+
+## Meilensteine / Phasen
+
+### ✅ Phase 0 – Vorbereitung (erledigt)
+- [x] USB→DMX-Adapter ansprechbar
+- [x] DMX-Frames senden funktioniert
+
+### ✅ Phase 1 – Workspace & Fundament (erledigt)
+- [x] Cargo Workspace aufsetzen
+- [x] `fl-config`-Crate: Fixture-Typen, Raw-Typen, TryFrom, ConfigError, TOML-Loader
+- [x] Flexibles Fixture-System (generische Kanäle per TOML, Arc<FixtureProfile>)
+- [x] `fixtures.toml` angelegt und getestet
+- [x] `fl-dmx`-Crate: bestehenden Code integriert, Bug gefixt, Fehlerbehandlung verbessert
+- [x] Manuelle Test-Szene erfolgreich (fl-config + fl-dmx zusammen)
+
+### ✅ Phase 2 – Audio-Analyse (erledigt)
+- [x] `BandEnergies`, `BandConfig`, `AudioConfig` in `fl-config` (inkl. Getter, update())
+- [x] `RawAudioConfig` + `load_audio_config()` Loader
+- [x] `config/audio.toml` angelegt und getestet
+- [x] `fl-audio` Crate angelegt (fft.rs, norm.rs, lib.rs)
+- [x] Hann-Window + FFT mit `rustfft`
+- [x] Frequenzband-Mapping (Sub-Bass / Bass / Mid / High)
+- [x] Normalisierung (laufendes Maximum, Decay 0.999)
+- [x] Smoothing (konfigurierbar via `audio.toml`)
+- [x] Schreibt in `Arc<Mutex<BandEnergies>>` – getestet mit Mikrofon
+
+### ✅ Phase 2b – Audio-Tuning für Kicks (erledigt)
+Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub-Bass-Verarbeitung:
+- [x] **Spectral Flux** statt Amplitude für Sub-Bass (positive spektrale Differenz zum Vorframe) → misst Ereignisse (Kicks) statt Pegel. `SpectralAnalyzer`-Struct hält `previous_magnitudes` + wiederverwendeten FFT-Planner
+- [x] **Rollendes FFT-Fenster** über mehrere Buffer (`fft_window_frames`, default 2 = 2048 Samples, 50 % Overlap) → schmalere Bins, trennt Kick (~50 Hz) sauberer von der Basslinie (~90 Hz+)
+- [x] **Adaptiver Schwellwert**: **Median** der Flux-History × `flux_sensitivity` (Median statt Mittelwert, damit die Kicks ihn nicht selbst hochziehen) **plus** peak-relativer Boden (`flux_threshold_floor` × abklingendes Flux-Maximum) gegen Rausch-Flicker und Basslinien
+- [x] **Gate + Refraktärzeit**: eine Schwellwert-Überschreitung öffnet das Gate für `KICK_OPEN_FRAMES`, damit Onset- und Sub-Phase eines Kicks zu **einem** Blitz verschmelzen; danach hält `kick_refractory_frames` das Gate zu, damit der Kick-Tail nicht nachtriggert
+- [x] **Envelope Follower** (sofortiger Attack, konfigurierbarer Release `smoothing_sub_bass`) statt symmetrischem Smoothing → scharfer Blitz pro Kick, dazwischen dunkel
+- [x] **Adaptive Peak-Normalisierung** für den Sub-Bass-Flux (abklingendes `flux_peak` mit `flux_peak_decay` + Stille-Boden `FLUX_PEAK_FLOOR`) → Kick-Helligkeit unabhängig von der Musiklautstärke. *(Hinweis: ersetzt die zwischenzeitlich verworfene „feste Divisor-Skalierung" – das adaptive Maximum-Tracking für Sub-Bass ist also wieder da, nur auf dem Flux statt der Amplitude)*
+- [x] bass/mid/high bleiben bei Amplitude + Maximum-Tracking (Decay 0.995 / 0.999)
+- [x] **Offline-Pipeline** (`pipeline.rs`, `FrameOutput` mit allen Zwischenstufen) + **Test-Harness** (`fl-audio/tests/harness.rs`): synthetische Kick-Szenarien mit Ground-Truth, CSV-Export nach `target/harness/*.csv`, Metriken (Erkennungsrate, False-Positives/min, Kontrast, Timing, Flash-Breite). Plot-Script `tools/plot_harness.py`
+- [x] Finales Tuning autonom mit **Claude Fable 5** über die Harness-Metriken → deutlich besser als vorher
+- [x] Alle Kick-Parameter liegen in `config/audio.toml` (`flux_sensitivity`, `flux_window_frames`, `flux_peak_decay`, `flux_threshold_floor`, `kick_refractory_frames`, `fft_window_frames`)
+- Ergebnis: gut genug für echten Einsatz; "perfekt" ist bei Audio-Reaktion nicht das Ziel
+- TODO später: verwaiste Debug-Artefakte im Root aufräumen (`debug.csv`, `debug_plot.png`, `debug_plot.py`); `//TODO: Write comments` in `fl-audio/src/lib.rs`
+
+### 🔄 Phase 3 – Light Engine (fast fertig)
+- [x] `fl-engine` Crate angelegt (scene.rs, drop.rs, mapping.rs, lib.rs)
+- [x] Fixture-Assignment: feste Farbe + Frequenz-Response (gewichtete Summe)
+- [x] Dimmer-Berechnung: `weighted_value()` auf `FrequencyResponse`
+- [x] Drop-Detection: Energie-History, Schwellwert, prozentualer Abfall
+- [x] Drop-Strobe: X Frames Strobe pro Fixture (`strobe_duration_frames`), Reset danach
+- [x] Engine-Loop: **15ms Takt** (~66 fps), `thread::spawn`
+- [x] Szenen zur Laufzeit wechselbar (`set_scene()`)
+- [x] Default-Szene als Startzustand
+- [x] Grundfunktion getestet – Lampe reagiert auf Musik ✅ (aktuell nur 1 Fixture aktiv, Rest in `main.rs` auskommentiert)
+- [x] Profil-Rotation: Rollen (Farbe + Response) wandern per `rotation_period_secs` über die Fixtures. Offset-Index `(i + rotation_offset) % n`, Takt über `Instant`/`elapsed()` als Engine-State, Guard bei Periode ≤ 0. `apply_assignment` nimmt Fixture/Farbe/Response getrennt, damit Adresse (Slot `i`) und Rolle (Slot `i+offset`) gemischt werden können. Sanity-Check: `offset == 0` = identisches Verhalten wie ohne Rotation
+- [ ] Szenen-Loader: TOML für Factory-Szenen (kommt nach Webserver)
+- [ ] `db.rs` ist als `mod` eingebunden, aber leer – Persistenz-Platzhalter noch auszufüllen
+
+### Phase 4 – Web-App & API
+- [ ] `axum`-Server, WebSocket für Live-Updates
+- [ ] REST-API: Szenen CRUD, Modus wechseln, Override
+- [ ] Responsive Frontend
+- [ ] Live-FFT-Visualisierung (optional)
+- [ ] **Live-Szenenwechsel + Rotations-Reset**: aktuell konsumiert `start(self)` die Engine, `set_scene(&self)` ist danach nicht mehr aufrufbar; Rotations-State (`rotation_offset`, `last_rotation`) liegt als einfache Felder im Render-Thread und lässt sich von außen nicht zurücksetzen. Braucht neuen Handshake (z. B. Command-Channel statt `set_scene(&self)`)
+
+### Phase 5 – Audio-Quellen
+- [ ] `librespot` als Kindprozess (Spotify Connect)
+- [ ] Bluetooth-Audio via `bluez` pairen & als Sink
+- [ ] Beide Quellen auf Loopback routen
+
+### Phase 6 – Netzwerk & Deployment
+- [ ] Pi als WLAN-Hotspot (`hostapd` + `dnsmasq`)
+- [ ] systemd-Service für automatischen Start
+- [ ] Watchdog & Fehlerbehandlung
+- [ ] Pi 5 Migration testen (optional)
+
+---
+
+## Architekturentscheidungen
+
+| Entscheidung | Gewählt | Begründung |
+|---|---|---|
+| Fixture→DMX Übersetzung | In `fl-engine`, nicht `fl-dmx` | `fl-dmx` bleibt low-level, keine Abhängigkeit zu `fl-config`, keine zirkulären Deps |
+
+---
+
+## Offene Entscheidungen
+
+| Thema | Entscheidung | Status |
+|---|---|---|
+| Szenen-Persistenz | TOML für Factory-Szenen + SQLite für User-Szenen | ✅ entschieden |
+| Drop-Detection Parameter | X Frames Hochphase + Y% Abfall – konfigurierbar in `audio.toml` | ✅ entschieden |
+
+---
+
+*Letzte Aktualisierung: 2026-07-07 (Code-Abgleich + Profil-Rotation in fl-engine umgesetzt)*

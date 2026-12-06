@@ -6,7 +6,7 @@ use fl_dmx::DmxController;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub mod scene;
 mod drop;
@@ -20,6 +20,8 @@ pub struct Engine {
     drop_detector: DropDetector,
     strobe_frames_remaining: u32,
     strobe_duration_frames: u32,
+    rotation_offset: usize,
+    last_rotation: Instant,
 }
 
 impl Engine {
@@ -30,7 +32,9 @@ impl Engine {
             scene: Arc::new(Mutex::new(Scene::default())),
             drop_detector: DropDetector::new(&config),
             strobe_frames_remaining: 0,
-            strobe_duration_frames: config.get_strobe_duration_frames()
+            strobe_duration_frames: config.get_strobe_duration_frames(),
+            rotation_offset: 0,
+            last_rotation: Instant::now(),
         }
     }
 
@@ -44,6 +48,16 @@ impl Engine {
     pub fn run(mut self) {
         loop {
             let bands = self.bands.lock().unwrap().clone();
+
+            // Rotation
+            let period_secs = self.scene.lock().unwrap().get_rotation_period_secs();
+            if period_secs > 0.0 {
+                let period = Duration::from_secs_f32(period_secs);
+                if self.last_rotation.elapsed() >= period {
+                    self.rotation_offset += 1;
+                    self.last_rotation = Instant::now();
+                }
+            }
 
             // Drop detection
             let drop = self.drop_detector.update(&bands);
@@ -65,8 +79,19 @@ impl Engine {
                     }
                 }
             } else {
-                for assignment in self.scene.lock().unwrap().get_assignments() {
-                    apply_assignment(assignment, &self.bands.lock().unwrap(), &mut self.controller)
+                let scene = self.scene.lock().unwrap();
+                let assignments = scene.get_assignments();
+                let n = assignments.len();
+                for i in 0..n {
+                    let lamp = &assignments[i];
+                    let role = &assignments[(i + self.rotation_offset) % n];
+                    apply_assignment(
+                        lamp.get_fixture(),
+                        role.get_color(),
+                        role.get_response(),
+                        &bands,
+                        &mut self.controller
+                    )
                 }
             }
             sleep(Duration::from_millis(15))
