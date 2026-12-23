@@ -4,12 +4,17 @@ use fl_config::BandEnergies;
 use fl_dmx::DmxController;
 use fl_engine::scene::{FixtureAssignment, FrequencyResponse, Scene};
 use fl_engine::Engine;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::Duration;
 
 fn main() {
+    let debug_csv = parse_debug_csv(std::env::args().skip(1)).unwrap_or_else(|err| {
+        eprintln!("{err}\nUsage: funky_lights [--debug-csv [PATH]]");
+        std::process::exit(2);
+    });
+
     let (profiles, mut fixtures) = load_fixture_config(Path::new("config/fixtures.toml"))
         .expect("Failed to load fixtures");
 
@@ -17,7 +22,7 @@ fn main() {
         .expect("Failed to load audio config");
 
     let band_energies = Arc::new(Mutex::new(BandEnergies::new()));
-    let _analyzer = AudioAnalyzer::new(audio_config.clone(), Arc::clone(&band_energies))
+    let _analyzer = AudioAnalyzer::new(audio_config.clone(), Arc::clone(&band_energies), debug_csv.as_deref())
         .expect("Failed to start audio input");
 
     let dmx_controller = unsafe { DmxController::new() }.unwrap();
@@ -64,5 +69,46 @@ fn main() {
 
     loop {
         sleep(Duration::from_millis(100))
+    }
+}
+
+/// Reads the command line: `--debug-csv [PATH]` turns on the pipeline log.
+/// Without PATH the log goes to `debug.csv`, where `debug_plot.py` looks for it.
+fn parse_debug_csv(args: impl Iterator<Item = String>) -> Result<Option<PathBuf>, String> {
+    let mut args = args.peekable();
+    let mut debug_csv = None;
+    while let Some(arg) = args.next() {
+        if arg != "--debug-csv" {
+            return Err(format!("unknown argument '{arg}'"));
+        }
+        let path = args.next_if(|next| !next.starts_with('-'));
+        debug_csv = Some(path.unwrap_or_else(|| "debug.csv".into()).into());
+    }
+    Ok(debug_csv)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Option<PathBuf>, String> {
+        parse_debug_csv(args.iter().map(|arg| arg.to_string()))
+    }
+
+    #[test]
+    fn debug_csv_is_off_by_default() {
+        assert_eq!(parse(&[]), Ok(None));
+    }
+
+    #[test]
+    fn debug_csv_uses_default_path_unless_one_is_given() {
+        assert_eq!(parse(&["--debug-csv"]), Ok(Some("debug.csv".into())));
+        assert_eq!(parse(&["--debug-csv", "kick.csv"]), Ok(Some("kick.csv".into())));
+    }
+
+    #[test]
+    fn unknown_arguments_are_named_in_the_error() {
+        assert!(parse(&["--debug-cvs"]).unwrap_err().contains("--debug-cvs"));
+        assert!(parse(&["--debug-csv", "a.csv", "b.csv"]).unwrap_err().contains("b.csv"));
     }
 }

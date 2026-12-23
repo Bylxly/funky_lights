@@ -1,12 +1,15 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat, StreamConfig};
 use fl_config::{AudioConfig, BandEnergies};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+mod debug_csv;
 mod fft;
 mod norm;
 mod pipeline;
 
+use debug_csv::DebugCsv;
 pub use pipeline::{FrameOutput, Pipeline};
 
 /// Errors while opening the audio input.
@@ -24,6 +27,8 @@ pub enum AudioError {
     BuildStream(#[from] cpal::BuildStreamError),
     #[error("could not start input stream: {0}")]
     PlayStream(#[from] cpal::PlayStreamError),
+    #[error("could not create debug CSV: {0}")]
+    DebugCsv(#[from] std::io::Error),
 }
 
 /// Live audio analysis: captures the input device via cpal, runs every
@@ -41,7 +46,14 @@ impl AudioAnalyzer {
     /// Multi-channel input is downmixed to mono before analysis. If the device
     /// cannot run at the configured rate, its own rate is used for the
     /// frequency-bin mapping and a warning is printed.
-    pub fn new(mut config: AudioConfig, band_energies: Arc<Mutex<BandEnergies>>) -> Result<Self, AudioError> {
+    ///
+    /// With `debug_csv` set, every pipeline stage is logged to that file
+    /// (overwriting it), one row per frame, for `debug_plot.py`.
+    pub fn new(
+        mut config: AudioConfig,
+        band_energies: Arc<Mutex<BandEnergies>>,
+        debug_csv: Option<&Path>,
+    ) -> Result<Self, AudioError> {
         let host = cpal::default_host();
         let device = select_device(&host, config.get_device())?;
         let stream_config = select_stream_config(&device, config.get_sample_rate())?;
@@ -59,6 +71,10 @@ impl AudioAnalyzer {
         }
 
         let buffer_size = config.get_buffer_size() as usize;
+        let frame_seconds = buffer_size as f64 / stream_config.sample_rate as f64;
+        let mut debug_csv = debug_csv
+            .map(|path| DebugCsv::create(path, frame_seconds))
+            .transpose()?;
         let mut pipeline = Pipeline::new(config);
         // Owned by the callback; capacity reserved up front so the realtime
         // thread normally does not allocate.
@@ -74,6 +90,9 @@ impl AudioAnalyzer {
                 let frame = pipeline.process_frame(&mono[pending..pending + buffer_size]);
                 pending += buffer_size;
                 band_energies.lock().unwrap().update(frame.sub_bass, frame.bass, frame.mid, frame.high);
+                if let Some(debug_csv) = &mut debug_csv {
+                    debug_csv.record(&frame);
+                }
             }
             // drop the consumed samples, keep the incomplete remainder
             mono.drain(..pending);
