@@ -6,6 +6,7 @@ use crate::norm::Normalizer;
 /// All stages of one processed frame, from raw flux to the value sent to the lamps.
 /// The intermediate stages are exposed so the offline test harness can log and
 /// evaluate every step of the pipeline.
+#[derive(Clone, Copy)]
 pub struct FrameOutput {
     pub sub_bass: f32,
     pub bass: f32,

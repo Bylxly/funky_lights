@@ -122,8 +122,11 @@ funky_lights/
 │   ├── src/
 │   │   ├── lib.rs           # AudioAnalyzer, cpal-Stream, Arc<Mutex<BandEnergies>>
 │   │   ├── pipeline.rs      # Pipeline + FrameOutput (offline-fähig, für Harness)
+│   │   ├── debug_csv.rs     # Optionaler CSV-Mitschnitt der Pipeline-Stufen (Live-Audio)
 │   │   ├── fft.rs           # SpectralAnalyzer: Hann, FFT, Flux, adaptiver Threshold, Gate
 │   │   └── norm.rs          # Normalizer: Envelope-Follower + adaptive Peak-Norm
+│   ├── examples/
+│   │   └── record_debug.rs  # Live-Mitschnitt ohne DMX-Adapter
 │   └── tests/
 │       └── harness.rs       # Offline-Test-Harness: synthetische Kicks + Metriken
 └── fl-engine/              # 🔄 fast fertig
@@ -194,7 +197,8 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 - [x] Finales Tuning autonom mit **Claude Fable 5** über die Harness-Metriken → deutlich besser als vorher
 - [x] Alle Kick-Parameter liegen in `config/audio.toml` (`flux_sensitivity`, `flux_window_frames`, `flux_peak_decay`, `flux_threshold_floor`, `kick_refractory_frames`, `fft_window_frames`)
 - Ergebnis: gut genug für echten Einsatz; "perfekt" ist bei Audio-Reaktion nicht das Ziel
-- TODO später: verwaiste Debug-Artefakte im Root aufräumen (`debug.csv`, `debug_plot.png`, `debug_plot.py`); `//TODO: Write comments` in `fl-audio/src/lib.rs`
+- [x] **Live-Debug-CSV**: `--debug-csv [PFAD]` am Hauptprogramm oder `cargo run -p fl-audio --example record_debug` (ohne DMX-Adapter) schreibt pro Frame alle Pipeline-Stufen des Live-Audios nach `debug.csv`; `debug_plot.py` plottet sie. Datei-I/O läuft in eigenem Thread (`debug_csv.rs`), nicht im Audio-Callback
+- TODO später: `//TODO: Write comments` in `fl-audio/src/lib.rs`
 
 ### 🔄 Phase 3 – Light Engine (fast fertig)
 - [x] `fl-engine` Crate angelegt (scene.rs, drop.rs, mapping.rs, lib.rs)
