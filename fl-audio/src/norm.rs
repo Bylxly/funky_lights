@@ -28,6 +28,13 @@ pub(crate) struct Normalizer {
 /// so noise is not normalized up to full brightness.
 const FLUX_PEAK_FLOOR: f32 = 1.0;
 
+/// Mean FFT magnitudes up to these levels count as silence and stay dark.
+/// They sit just above input noise at -70 dBFS; music is far louder
+/// (at normal volume its medians are about 11 / 2 / 0.5).
+const BASS_SILENCE: f32 = 0.03;
+const MID_SILENCE: f32 = 0.015;
+const HIGH_SILENCE: f32 = 0.01;
+
 /// Per-frame decay of the mid/high maximum (~5 s half-life), so both bands
 /// recover quickly when the music gets quieter.
 const MID_HIGH_MAX_DECAY: f32 = 0.997;
@@ -73,9 +80,9 @@ impl Normalizer {
         };
 
         // --- bass/mid/high: relative normalization ---
-        let normalized_bass = if self.max_bass > 0.0 { bass / self.max_bass } else { 0.0 };
-        let normalized_mid  = if self.max_mid  > 0.0 { mid  / self.max_mid  } else { 0.0 };
-        let normalized_high = if self.max_high > 0.0 { high / self.max_high } else { 0.0 };
+        let normalized_bass = if bass > BASS_SILENCE { bass / self.max_bass } else { 0.0 };
+        let normalized_mid  = if mid  > MID_SILENCE  { mid  / self.max_mid  } else { 0.0 };
+        let normalized_high = if high > HIGH_SILENCE { high / self.max_high } else { 0.0 };
 
         // --- Smoothing ---
         // Sub-bass: envelope follower (instant attack, gradual release)
