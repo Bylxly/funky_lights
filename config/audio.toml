@@ -4,8 +4,10 @@ buffer_size           = 1024
 # (higher = longer fade-out; 0.5 = sharp ~50-70 ms flash)
 smoothing_sub_bass    = 0.5
 smoothing_bass        = 0.2
-smoothing_mid         = 0.85
-smoothing_high        = 0.9
+# mid/high: envelope release per frame like smoothing_sub_bass
+# (higher = longer fade-out and calmer light, lower = sharper flashes)
+smoothing_mid         = 0.75
+smoothing_high        = 0.75
 drop_threshold        = 0.6
 drop_factor           = 0.4
 drop_min_high_frames  = 10

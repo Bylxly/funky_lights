@@ -548,8 +548,8 @@ fn make_config(p: &Params) -> AudioConfig {
         BUFFER_SIZE,
         p.release,
         0.2,  // smoothing_bass
-        0.85, // smoothing_mid
-        0.9,  // smoothing_high
+        0.75, // smoothing_mid
+        0.75, // smoothing_high
         0.6,  // drop_threshold
         0.4,  // drop_factor
         10,   // drop_min_high_frames
@@ -682,6 +682,63 @@ fn quality_gates() {
             m.flash_frames
         );
     }
+}
+
+/// Claps (mid) and offbeat hi-hats (high) must produce a visible flash.
+#[test]
+fn mid_and_high_flash_on_hits() {
+    let scenario = build_scenario("busy_145", 145.0, 24.0, BUSY, |_| 1.0);
+    let mut pipeline = Pipeline::new(make_config(&Params::default()));
+    let frames: Vec<_> = scenario
+        .samples
+        .chunks_exact(BUFFER_SIZE as usize)
+        .map(|samples| pipeline.process_frame(samples))
+        .collect();
+    // mean brightness jump within 5 frames after each hit
+    let mean_rise = |hits: &[usize], band: fn(&fl_audio::FrameOutput) -> f32| {
+        let rises = hits.iter().map(|&hit| {
+            let f = hit / BUFFER_SIZE as usize;
+            let before = band(&frames[f - 1]).min(band(&frames[f]));
+            frames[f..f + 5].iter().map(band).fold(0.0f32, f32::max) - before
+        });
+        rises.sum::<f32>() / hits.len() as f32
+    };
+
+    let eighth = (60.0 / 145.0 * SAMPLE_RATE as f32) as usize / 2;
+    // skip the first beats (warm-up) and the last one (end of the buffer)
+    let beats = &scenario.kick_onsets[3..scenario.kick_onsets.len() - 1];
+    let claps: Vec<usize> = beats.iter().copied().step_by(2).collect();
+    let hats: Vec<usize> = beats.iter().map(|onset| onset + eighth).collect();
+
+    let mid = mean_rise(&claps, |frame| frame.mid);
+    let high = mean_rise(&hats, |frame| frame.high);
+    assert!(mid >= 0.4, "clap flash in mid only {mid:.2}");
+    assert!(high >= 0.4, "hi-hat flash in high only {high:.2}");
+}
+
+/// Faint input noise after the music (-70 dBFS) must not light up the lamps
+/// once the tracked maxima have decayed.
+#[test]
+fn noise_after_music_stays_dark() {
+    let mut samples = build_scenario("busy_145", 145.0, 10.0, BUSY, |_| 1.0).samples;
+    let mut rng = Rng::new(42);
+    // uniform noise: rms = peak / sqrt(3)
+    let peak = 10.0f32.powf(-70.0 / 20.0) * 3.0f32.sqrt();
+    samples.extend((0..60 * SAMPLE_RATE).map(|_| peak * rng.noise()));
+
+    let mut pipeline = Pipeline::new(make_config(&Params::default()));
+    let frames: Vec<_> = samples
+        .chunks_exact(BUFFER_SIZE as usize)
+        .map(|samples| pipeline.process_frame(samples))
+        .collect();
+    // from 2 s after the music on
+    let quiet = &frames[(12.0 * 1000.0 / FRAME_MS) as usize..];
+    let peak_of = |band: fn(&fl_audio::FrameOutput) -> f32| quiet.iter().map(band).fold(0.0f32, f32::max);
+    let (bass, mid, high) = (peak_of(|f| f.bass), peak_of(|f| f.mid), peak_of(|f| f.high));
+    assert!(
+        bass < 0.02 && mid < 0.02 && high < 0.02,
+        "noise lights up: bass {bass:.2}, mid {mid:.2}, high {high:.2}"
+    );
 }
 
 #[test]
