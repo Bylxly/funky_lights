@@ -9,16 +9,13 @@ smoothing_bass        = 0.2
 smoothing_mid         = 0.75
 smoothing_high        = 0.75
 
-# --- drop detection: kick and bass come back after a breakdown ---
-# how long kick and bass have to be gone before the drop, in seconds
-# (the last 0.5 s before the drop are ignored, there may be a drum fill)
-drop_breakdown_secs    = 1.5
-# how many times stronger than in the breakdown the kick / the bass has to be
+# --- drop detection: the beat comes back after a long breakdown ---
+# how long the beat has to be gone before the drop, in seconds; a shorter
+# break is no drop (a fill in the last 2.5 s is allowed)
+drop_breakdown_secs    = 16.0
+# how many times stronger than in the breakdown the kicks have to be
 # (higher = fewer false alarms, but more missed drops)
-drop_kick_ratio        = 3.0
-drop_bass_ratio        = 4.0
-# after a drop, ignore further drops for this many seconds
-drop_cooldown_secs     = 16.0
+drop_kick_ratio        = 2.5
 # how long the lamps flash on every kick after a drop, in engine frames of
 # 15 ms (260 = 4 s, about 8 beats)
 strobe_duration_frames = 260

@@ -205,13 +205,17 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 - [x] `fl-engine` Crate angelegt (scene.rs, drop.rs, mapping.rs, lib.rs)
 - [x] Fixture-Assignment: feste Farbe + Frequenz-Response (gewichtete Summe)
 - [x] Dimmer-Berechnung: `weighted_value()` auf `FrequencyResponse`
-- [x] Drop-Detection (`fl-audio/src/drop.rs`): löst aus, wenn Kick und Bass nach einem Breakdown zurückkommen, nicht mehr beim Energie-Abfall. Arbeitet pro Audio-Frame auf den rohen Pegeln und vergleicht nur Verhältnisse, ist also unabhängig von Lautstärke und Band-Normalisierung. Parameter `drop_*` in `config/audio.toml`, Regressionstest mit den Pegeln einer Live-Aufnahme (`fl-audio/tests/data/live_two_drops.csv`)
+- [x] Drop-Detection (`fl-audio/src/drop.rs`): löst aus, wenn der Beat nach mindestens `drop_breakdown_secs` Breakdown in voller Stärke zurückkommt, nicht mehr beim Energie-Abfall. Bestätigt wird auf dem zweiten Kick, weil sich der erste nicht von einem Fill am Ende des Aufbaus unterscheiden lässt. Arbeitet pro Audio-Frame auf den rohen Pegeln und vergleicht nur Verhältnisse, ist also unabhängig von Lautstärke und Band-Normalisierung. Parameter `drop_*` in `config/audio.toml`, Regressionstests mit den Pegeln zweier Live-Aufnahmen (`fl-audio/tests/data/live_*.csv`)
 - [x] Drop-Strobe: nach einem Drop blitzen die Lampen `strobe_duration_frames` lang bei jedem Kick weiß, dazwischen sind sie dunkel. Der eingebaute Strobe der Lampen (Kanal +7) bleibt aus, weil er dem Takt nicht folgen kann. Kommt etwa 1 s lang kein Kick, endet der Strobe vorzeitig. Das Szenen-Flag `drop_strobe` ist der Hauptschalter, das Flag der Zuweisung wählt die Lampe. Die Engine erkennt neue Drops am Zähler in `BandEnergies`
 - [x] Engine-Loop: **15ms Takt** (~66 fps), `thread::spawn`
 - [x] Szenen zur Laufzeit wechselbar (`set_scene()`)
 - [x] Default-Szene als Startzustand
 - [x] Grundfunktion getestet – Lampe reagiert auf Musik ✅ (aktuell nur 1 Fixture aktiv, Rest in `main.rs` auskommentiert)
 - [x] Profil-Rotation: Rollen (Farbe + Response) wandern per `rotation_period_secs` über die Fixtures. Offset-Index `(i + rotation_offset) % n`, Takt über `Instant`/`elapsed()` als Engine-State, Guard bei Periode ≤ 0. `apply_assignment` nimmt Fixture/Farbe/Response getrennt, damit Adresse (Slot `i`) und Rolle (Slot `i+offset`) gemischt werden können. Sanity-Check: `offset == 0` = identisches Verhalten wie ohne Rotation
+- [ ] **TODO (du):** Aufnahmen zum Prüfen der Drop-Erkennung machen, damit sie nicht nur zu einem Lied passt:
+  - 3–5 weitere Songs aus verschiedenen Genres mit `cargo run -- --debug-csv name.csv` aufnehmen und jeweils notieren, wann der Drop wirklich kommt
+  - 1–2 davon nur zum Gegenprüfen zurückhalten, nicht zum Einstellen verwenden
+  - dazu ein ruhiges Lied ohne Drop, um Fehlalarme zu finden
 - [ ] Idee für später: Drop-Strobe nur bei Liedern mit hoher Energie auslösen
 - [ ] Szenen-Loader: TOML für Factory-Szenen (kommt nach Webserver)
 - [ ] `db.rs` ist als `mod` eingebunden, aber leer – Persistenz-Platzhalter noch auszufüllen
@@ -249,7 +253,7 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 | Thema | Entscheidung | Status |
 |---|---|---|
 | Szenen-Persistenz | TOML für Factory-Szenen + SQLite für User-Szenen | ✅ entschieden |
-| Drop-Detection Parameter | Dauer des Breakdowns + wie viel stärker Kick und Bass zurückkommen – konfigurierbar in `audio.toml` | ✅ entschieden |
+| Drop-Detection Parameter | Dauer des Breakdowns + wie viel stärker die Kicks zurückkommen – konfigurierbar in `audio.toml` | ✅ entschieden |
 
 ---
 

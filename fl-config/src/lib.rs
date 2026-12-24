@@ -186,8 +186,6 @@ pub struct AudioConfig {
     smoothing_high: f32,
     drop_breakdown_secs: f32,
     drop_kick_ratio: f32,
-    drop_bass_ratio: f32,
-    drop_cooldown_secs: f32,
     strobe_duration_frames: u32,
     flux_sensitivity: f32,
     flux_window_frames: u32,
@@ -212,8 +210,6 @@ impl AudioConfig {
         smoothing_high: f32,
         drop_breakdown_secs: f32,
         drop_kick_ratio: f32,
-        drop_bass_ratio: f32,
-        drop_cooldown_secs: f32,
         strobe_duration_frames: u32,
         flux_sensitivity: f32,
         flux_window_frames: u32,
@@ -235,8 +231,6 @@ impl AudioConfig {
             smoothing_high,
             drop_breakdown_secs,
             drop_kick_ratio,
-            drop_bass_ratio,
-            drop_cooldown_secs,
             strobe_duration_frames,
             flux_sensitivity,
             flux_window_frames,
@@ -288,14 +282,6 @@ impl AudioConfig {
 
     pub fn get_drop_kick_ratio(&self) -> f32 {
         self.drop_kick_ratio
-    }
-
-    pub fn get_drop_bass_ratio(&self) -> f32 {
-        self.drop_bass_ratio
-    }
-
-    pub fn get_drop_cooldown_secs(&self) -> f32 {
-        self.drop_cooldown_secs
     }
 
     pub fn get_strobe_duration_frames(&self) -> u32 {
