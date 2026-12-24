@@ -14,7 +14,8 @@ import sys
 
 def load(path):
     cols = {"raw_flux": [], "threshold": [], "after_threshold": [],
-            "normalized": [], "final": []}
+            "normalized": [], "final": [],
+            "bass": [], "mid": [], "high": []}
     with open(path) as f:
         reader = csv.DictReader(f)
         for row in reader:
@@ -31,7 +32,7 @@ def main():
     cols = load(path)
     frames = range(len(cols["raw_flux"]))
 
-    fig, axes = plt.subplots(3, 1, figsize=(14, 9), sharex=True)
+    fig, axes = plt.subplots(4, 1, figsize=(14, 12), sharex=True)
 
     # 1) Roher Flux + Schwellwert – zeigt ob Kicks über den Threshold ragen
     axes[0].plot(frames, cols["raw_flux"], label="raw_flux", linewidth=0.8)
@@ -57,10 +58,19 @@ def main():
                  linewidth=0.9, color="purple")
     axes[2].set_title("Stufe 3: Finaler Wert (nach Smoothing)")
     axes[2].set_ylabel("Helligkeit 0-1")
-    axes[2].set_xlabel("Frame")
     axes[2].set_ylim(-0.05, 1.05)
     axes[2].legend(loc="upper right")
     axes[2].grid(True, alpha=0.3)
+
+    # 4) Die übrigen Bänder (0, wenn die Aufnahme sie noch nicht enthält)
+    for band, color in (("bass", "blue"), ("mid", "green"), ("high", "orange")):
+        axes[3].plot(frames, cols[band], label=band, linewidth=0.9, color=color)
+    axes[3].set_title("Bass, Mitten und Höhen (zur Lampe)")
+    axes[3].set_ylabel("Helligkeit 0-1")
+    axes[3].set_xlabel("Frame")
+    axes[3].set_ylim(-0.05, 1.05)
+    axes[3].legend(loc="upper right")
+    axes[3].grid(True, alpha=0.3)
 
     plt.tight_layout()
     out = "debug_plot.png"

@@ -28,7 +28,11 @@ impl DebugCsv {
     pub(crate) fn create(path: &Path, frame_seconds: f64) -> io::Result<Self> {
         let mut out = BufWriter::new(File::create(path)?);
         // the column names debug_plot.py reads
-        writeln!(out, "frame,time_s,raw_flux,threshold,after_threshold,normalized,final")?;
+        writeln!(
+            out,
+            "frame,time_s,raw_flux,threshold,after_threshold,normalized,final,\
+             raw_bass,raw_mid,raw_high,bass,mid,high"
+        )?;
         out.flush()?;
 
         let (sender, receiver) = sync_channel(QUEUE_FRAMES);
@@ -67,7 +71,7 @@ fn write_rows(
     while let Ok((number, frame)) = receiver.recv() {
         writeln!(
             out,
-            "{},{:.4},{},{},{},{},{}",
+            "{},{:.4},{},{},{},{},{},{},{},{},{},{},{}",
             number,
             number as f64 * frame_seconds,
             frame.raw_flux,
@@ -75,6 +79,12 @@ fn write_rows(
             frame.gated_flux,
             frame.normalized_flux,
             frame.sub_bass,
+            frame.raw_bass,
+            frame.raw_mid,
+            frame.raw_high,
+            frame.bass,
+            frame.mid,
+            frame.high,
         )?;
         // The program usually ends with Ctrl+C, so nothing may stay buffered.
         out.flush()?;
@@ -96,13 +106,16 @@ mod tests {
     fn frame(raw_flux: f32) -> FrameOutput {
         FrameOutput {
             sub_bass: 0.5,
-            bass: 0.0,
-            mid: 0.0,
-            high: 0.0,
+            bass: 0.1,
+            mid: 0.2,
+            high: 0.3,
             raw_flux,
             threshold: 2.0,
             gated_flux: 3.0,
             normalized_flux: 0.75,
+            raw_bass: 6.0,
+            raw_mid: 7.0,
+            raw_high: 8.0,
         }
     }
 
@@ -118,9 +131,10 @@ mod tests {
         let _ = fs::remove_file(&path);
         assert_eq!(
             content,
-            "frame,time_s,raw_flux,threshold,after_threshold,normalized,final\n\
-             0,0.0000,4,2,3,0.75,0.5\n\
-             1,0.5000,5,2,3,0.75,0.5\n"
+            "frame,time_s,raw_flux,threshold,after_threshold,normalized,final,\
+             raw_bass,raw_mid,raw_high,bass,mid,high\n\
+             0,0.0000,4,2,3,0.75,0.5,6,7,8,0.1,0.2,0.3\n\
+             1,0.5000,5,2,3,0.75,0.5,6,7,8,0.1,0.2,0.3\n"
         );
     }
 

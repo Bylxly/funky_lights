@@ -21,6 +21,11 @@ pub struct FrameOutput {
     pub gated_flux: f32,
     /// Gated flux after normalization, before the envelope follower.
     pub normalized_flux: f32,
+
+    /// Mean FFT magnitude of the other bands, before normalization.
+    pub raw_bass: f32,
+    pub raw_mid: f32,
+    pub raw_high: f32,
 }
 
 /// Offline-capable analysis pipeline: windowing, FFT, band extraction,
@@ -61,6 +66,9 @@ impl Pipeline {
             threshold: analysis.threshold,
             gated_flux: analysis.sub_bass,
             normalized_flux,
+            raw_bass: analysis.bass,
+            raw_mid: analysis.mid,
+            raw_high: analysis.high,
         }
     }
 }
