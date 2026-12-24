@@ -101,7 +101,7 @@ impl Scene {
         Self {
             name,
             assignments,
-            rotation_period_secs: 10.0,
+            rotation_period_secs: 15.0,
             drop_strobe
         }
     }

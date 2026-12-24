@@ -1,9 +1,9 @@
 use fl_audio::AudioAnalyzer;
-use fl_config::loader::{load_audio_config, load_fixture_config};
 use fl_config::BandEnergies;
+use fl_config::loader::{load_audio_config, load_fixture_config};
 use fl_dmx::DmxController;
-use fl_engine::scene::{FixtureAssignment, FrequencyResponse, Scene};
 use fl_engine::Engine;
+use fl_engine::scene::{FixtureAssignment, FrequencyResponse, Scene};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
@@ -28,9 +28,9 @@ fn main() {
     let dmx_controller = unsafe { DmxController::new() }.unwrap();
 
     let fixture1_arc = Arc::new(fixtures.remove(0));
-    //let fixture2_arc = Arc::new(fixtures.remove(0));
-    //let fixture3_arc = Arc::new(fixtures.remove(0));
-    //let fixture4_arc = Arc::new(fixtures.remove(0));
+    let fixture2_arc = Arc::new(fixtures.remove(0));
+    let fixture3_arc = Arc::new(fixtures.remove(0));
+    let fixture4_arc = Arc::new(fixtures.remove(0));
 
     let scene = Scene::new(
         "Test".into(),
@@ -41,24 +41,24 @@ fn main() {
                 FrequencyResponse::new(1.0, 0.0, 0.0, 0.0),
                 false
             ),
-            // FixtureAssignment::new(
-            //     Arc::clone(&fixture2_arc),
-            //     (0, 0, 200, 0),     // Blau - Bass
-            //     FrequencyResponse::new(0.0, 0.0, 0.0, 0.0),
-            //     false
-            // ),
-            // FixtureAssignment::new(
-            //     Arc::clone(&fixture3_arc),
-            //     (0, 100, 0, 0),     // Grün - Mid
-            //     FrequencyResponse::new(0.0, 0.0, 0.0, 0.0),
-            //     false
-            // ),
-            // FixtureAssignment::new(
-            //     Arc::clone(&fixture4_arc),
-            //     (0, 0, 0, 100),     // Weiß - High
-            //     FrequencyResponse::new(0.0, 0.0, 0.0, 0.0),
-            //     false
-            // ),
+            FixtureAssignment::new(
+                Arc::clone(&fixture2_arc),
+                (0, 0, 200, 0),     // Blau - Bass
+                FrequencyResponse::new(0.0, 0.3, 0.0, 0.0),
+                false
+            ),
+            FixtureAssignment::new(
+                Arc::clone(&fixture3_arc),
+                (0, 100, 0, 0),     // Grün - Mid
+                FrequencyResponse::new(0.0, 0.0, 0.3, 0.0),
+                false
+            ),
+            FixtureAssignment::new(
+                Arc::clone(&fixture4_arc),
+                (0, 0, 0, 100),     // Weiß - High
+                FrequencyResponse::new(0.0, 0.0, 0.0, 0.3),
+                false
+            ),
         ],
         false,
     );
