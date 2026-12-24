@@ -15,7 +15,7 @@ import sys
 def load(path):
     cols = {"raw_flux": [], "threshold": [], "after_threshold": [],
             "normalized": [], "final": [],
-            "bass": [], "mid": [], "high": []}
+            "bass": [], "mid": [], "high": [], "drop": []}
     with open(path) as f:
         reader = csv.DictReader(f)
         for row in reader:
@@ -72,10 +72,18 @@ def main():
     axes[3].legend(loc="upper right")
     axes[3].grid(True, alpha=0.3)
 
+    # Erkannte Drops als rote Linie in allen Diagrammen
+    drops = [f for f in frames if cols["drop"][f] > 0]
+    for ax in axes:
+        for f in drops:
+            ax.axvline(f, color="red", linewidth=1.5, alpha=0.7)
+
     plt.tight_layout()
     out = "debug_plot.png"
     plt.savefig(out, dpi=120)
     print(f"Gespeichert als {out}")
+
+    print(f"Erkannte Drops: {len(drops)}" + (f" (Frames {drops})" if drops else ""))
 
     # Ein paar Kennzahlen zur Diagnose
     fin = cols["final"]

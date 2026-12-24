@@ -1,5 +1,6 @@
 use fl_config::AudioConfig;
 
+use crate::drop::DropDetector;
 use crate::fft::SpectralAnalyzer;
 use crate::norm::Normalizer;
 
@@ -26,6 +27,9 @@ pub struct FrameOutput {
     pub raw_bass: f32,
     pub raw_mid: f32,
     pub raw_high: f32,
+
+    /// True on the one frame where kick and bass come back after a breakdown.
+    pub is_drop: bool,
 }
 
 /// Offline-capable analysis pipeline: windowing, FFT, band extraction,
@@ -35,13 +39,15 @@ pub struct Pipeline {
     config: AudioConfig,
     analyzer: SpectralAnalyzer,
     normalizer: Normalizer,
+    drop_detector: DropDetector,
 }
 
 impl Pipeline {
     pub fn new(config: AudioConfig) -> Self {
         let analyzer = SpectralAnalyzer::new(&config);
         let normalizer = Normalizer::new(&config);
-        Self { config, analyzer, normalizer }
+        let drop_detector = DropDetector::new(&config);
+        Self { config, analyzer, normalizer, drop_detector }
     }
 
     pub fn buffer_size(&self) -> usize {
@@ -57,6 +63,12 @@ impl Pipeline {
             analysis.mid,
             analysis.high,
         );
+        let is_drop = self.drop_detector.process(
+            analysis.raw_flux,
+            analysis.sub_bass > 0.0,
+            analysis.bass,
+            analysis.mid,
+        );
         FrameOutput {
             sub_bass,
             bass,
@@ -69,6 +81,7 @@ impl Pipeline {
             raw_bass: analysis.bass,
             raw_mid: analysis.mid,
             raw_high: analysis.high,
+            is_drop,
         }
     }
 }

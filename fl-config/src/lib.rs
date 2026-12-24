@@ -107,6 +107,9 @@ pub struct BandEnergies {
     bass: f32,
     mid: f32,
     high: f32,
+    // Counts up instead of being a flag: the light engine polls at its own
+    // rate and would otherwise miss a drop or see it twice.
+    drop_count: u32,
 }
 
 impl BandEnergies {
@@ -116,6 +119,7 @@ impl BandEnergies {
             bass: 0f32,
             mid: 0f32,
             high: 0f32,
+            drop_count: 0,
         }
     }
 
@@ -124,6 +128,15 @@ impl BandEnergies {
         self.bass = bass;
         self.mid = mid;
         self.high = high;
+    }
+
+    pub fn count_drop(&mut self) {
+        self.drop_count = self.drop_count.wrapping_add(1);
+    }
+
+    /// Number of drops since the start; a changed value means a new drop.
+    pub fn get_drop_count(&self) -> u32 {
+        self.drop_count
     }
 
     pub fn get_sub_bass(&self) -> f32 {
@@ -171,9 +184,10 @@ pub struct AudioConfig {
     smoothing_bass: f32,
     smoothing_mid: f32,
     smoothing_high: f32,
-    drop_threshold: f32,
-    drop_factor: f32,
-    drop_min_high_frames: u32,
+    drop_breakdown_secs: f32,
+    drop_kick_ratio: f32,
+    drop_bass_ratio: f32,
+    drop_cooldown_secs: f32,
     strobe_duration_frames: u32,
     flux_sensitivity: f32,
     flux_window_frames: u32,
@@ -196,9 +210,10 @@ impl AudioConfig {
         smoothing_bass: f32,
         smoothing_mid: f32,
         smoothing_high: f32,
-        drop_threshold: f32,
-        drop_factor: f32,
-        drop_min_high_frames: u32,
+        drop_breakdown_secs: f32,
+        drop_kick_ratio: f32,
+        drop_bass_ratio: f32,
+        drop_cooldown_secs: f32,
         strobe_duration_frames: u32,
         flux_sensitivity: f32,
         flux_window_frames: u32,
@@ -218,9 +233,10 @@ impl AudioConfig {
             smoothing_bass,
             smoothing_mid,
             smoothing_high,
-            drop_threshold,
-            drop_factor,
-            drop_min_high_frames,
+            drop_breakdown_secs,
+            drop_kick_ratio,
+            drop_bass_ratio,
+            drop_cooldown_secs,
             strobe_duration_frames,
             flux_sensitivity,
             flux_window_frames,
@@ -266,16 +282,20 @@ impl AudioConfig {
         self.smoothing_high
     }
 
-    pub fn get_drop_threshold(&self) -> f32 {
-        self.drop_threshold
+    pub fn get_drop_breakdown_secs(&self) -> f32 {
+        self.drop_breakdown_secs
     }
 
-    pub fn get_drop_factor(&self) -> f32 {
-        self.drop_factor
+    pub fn get_drop_kick_ratio(&self) -> f32 {
+        self.drop_kick_ratio
     }
 
-    pub fn get_drop_min_high_frames(&self) -> u32 {
-        self.drop_min_high_frames
+    pub fn get_drop_bass_ratio(&self) -> f32 {
+        self.drop_bass_ratio
+    }
+
+    pub fn get_drop_cooldown_secs(&self) -> f32 {
+        self.drop_cooldown_secs
     }
 
     pub fn get_strobe_duration_frames(&self) -> u32 {

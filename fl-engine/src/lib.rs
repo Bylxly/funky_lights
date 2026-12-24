@@ -1,5 +1,5 @@
-use crate::drop::DropDetector;
-use crate::mapping::apply_assignment;
+use crate::drop::DropStrobe;
+use crate::mapping::{apply_assignment, apply_strobe};
 use crate::scene::Scene;
 use fl_config::{AudioConfig, BandEnergies};
 use fl_dmx::DmxController;
@@ -17,9 +17,7 @@ pub struct Engine {
     controller:  DmxController,
     bands: Arc<Mutex<BandEnergies>>,
     scene: Arc<Mutex<Scene>>,
-    drop_detector: DropDetector,
-    strobe_frames_remaining: u32,
-    strobe_duration_frames: u32,
+    drop_strobe: DropStrobe,
     rotation_offset: usize,
     last_rotation: Instant,
 }
@@ -30,9 +28,7 @@ impl Engine {
             controller,
             bands,
             scene: Arc::new(Mutex::new(Scene::default())),
-            drop_detector: DropDetector::new(&config),
-            strobe_frames_remaining: 0,
-            strobe_duration_frames: config.get_strobe_duration_frames(),
+            drop_strobe: DropStrobe::new(config.get_strobe_duration_frames()),
             rotation_offset: 0,
             last_rotation: Instant::now(),
         }
@@ -59,32 +55,17 @@ impl Engine {
                 }
             }
 
-            // Drop detection
-            let drop = self.drop_detector.update(&bands);
+            let scene = self.scene.lock().unwrap();
+            let strobe = self.drop_strobe.update(bands.get_drop_count()) && scene.get_drop_strobe();
 
-            for assignment in self.scene.lock().unwrap().get_assignments() {
-                if drop && assignment.get_drop_strobe() {
-                    self.strobe_frames_remaining = self.strobe_duration_frames
-                }
-            }
-
-            if self.strobe_frames_remaining > 0 {
-                for assignment in self.scene.lock().unwrap().get_assignments().iter() {
-                    self.controller.set_channel((assignment.get_fixture().get_start_address() + 7) as usize, 255);
-                }
-                self.strobe_frames_remaining -= 1;
-                if self.strobe_frames_remaining == 0 {
-                    for assignment in self.scene.lock().unwrap().get_assignments().iter() {
-                        self.controller.set_channel((assignment.get_fixture().get_start_address() + 7) as usize, 0);
-                    }
-                }
-            } else {
-                let scene = self.scene.lock().unwrap();
-                let assignments = scene.get_assignments();
-                let n = assignments.len();
-                for i in 0..n {
-                    let lamp = &assignments[i];
-                    let role = &assignments[(i + self.rotation_offset) % n];
+            let assignments = scene.get_assignments();
+            let n = assignments.len();
+            for i in 0..n {
+                let lamp = &assignments[i];
+                let role = &assignments[(i + self.rotation_offset) % n];
+                if strobe && lamp.get_drop_strobe() {
+                    apply_strobe(lamp.get_fixture(), &mut self.controller);
+                } else {
                     apply_assignment(
                         lamp.get_fixture(),
                         role.get_color(),
@@ -94,6 +75,7 @@ impl Engine {
                     )
                 }
             }
+            drop(scene);
             sleep(Duration::from_millis(15))
         }
     }

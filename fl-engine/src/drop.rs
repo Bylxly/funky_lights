@@ -1,44 +1,38 @@
-use fl_config::{AudioConfig, BandEnergies};
-use std::collections::VecDeque;
-
-pub(crate) struct DropDetector {
-    energy_history: VecDeque<f32>,
-    high_energy_frames: u32,
-    threshold: f32,
-    drop_factor: f32,
-    min_high_frames: u32,
+/// Turns the drop counter of the audio analysis into a strobe of fixed length.
+pub(crate) struct DropStrobe {
+    duration_frames: u32,
+    frames_remaining: u32,
+    seen_drops: u32,
 }
 
-impl DropDetector {
-    pub(crate) fn new(config: &AudioConfig) -> Self{
-        Self {
-            energy_history: VecDeque::new(),
-            high_energy_frames: 0,
-            threshold: config.get_drop_threshold(),
-            drop_factor: config.get_drop_factor(),
-            min_high_frames: config.get_drop_min_high_frames(),
-        }
+impl DropStrobe {
+    pub(crate) fn new(duration_frames: u32) -> Self {
+        Self { duration_frames, frames_remaining: 0, seen_drops: 0 }
     }
 
-    pub(crate) fn update(&mut self, bands: &BandEnergies) -> bool {
-        let previous_energy = self.energy_history.back().copied();
-        let energy_sum = (bands.get_sub_bass() + bands.get_bass() + bands.get_mid() + bands.get_high()) / 4.0;
-        self.energy_history.push_back(energy_sum);
-
-        // max. 64 frames in history
-        if self.energy_history.len() > 64 {
-            self.energy_history.pop_front();
+    /// Call once per render frame; returns whether the strobe is on in this frame.
+    pub(crate) fn update(&mut self, drop_count: u32) -> bool {
+        if drop_count != self.seen_drops {
+            self.seen_drops = drop_count;
+            self.frames_remaining = self.duration_frames;
         }
+        let is_on = self.frames_remaining > 0;
+        self.frames_remaining = self.frames_remaining.saturating_sub(1);
+        is_on
+    }
+}
 
-        if energy_sum > self.threshold { self.high_energy_frames += 1;}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        if let Some(prev) = previous_energy {
-            if energy_sum < prev * (1.0 - self.drop_factor)
-                && self.high_energy_frames >= self.min_high_frames {
-                self.high_energy_frames = 0;
-                return true;
-            }
-        }
-        false
+    #[test]
+    fn one_drop_gives_one_strobe_of_the_configured_length() {
+        let mut strobe = DropStrobe::new(3);
+        assert!(!strobe.update(0));
+        // the counter keeps its value, because the engine polls faster than the audio frames
+        let frames: Vec<bool> = (0..5).map(|_| strobe.update(1)).collect();
+        assert_eq!(frames, [true, true, true, false, false]);
+        assert!(strobe.update(2));
     }
 }
