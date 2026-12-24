@@ -124,6 +124,7 @@ funky_lights/
 │   │   ├── pipeline.rs      # Pipeline + FrameOutput (offline-fähig, für Harness)
 │   │   ├── debug_csv.rs     # Optionaler CSV-Mitschnitt der Pipeline-Stufen (Live-Audio)
 │   │   ├── fft.rs           # SpectralAnalyzer: Hann, FFT, Flux, adaptiver Threshold, Gate
+│   │   ├── drop.rs          # DropDetector: Kick + Bass kommen nach Breakdown zurück
 │   │   └── norm.rs          # Normalizer: Envelope-Follower + adaptive Peak-Norm
 │   ├── examples/
 │   │   └── record_debug.rs  # Live-Mitschnitt ohne DMX-Adapter
@@ -134,7 +135,7 @@ funky_lights/
         ├── lib.rs           # Engine-Render-Loop, Strobe-Handling, set_scene()
         ├── scene.rs         # Scene, FixtureAssignment, FrequencyResponse
         ├── mapping.rs       # apply_assignment: Bänder→DMX-Kanäle
-        ├── drop.rs          # DropDetector (Energie-History)
+        ├── drop.rs          # DropStrobe: Blitze im Takt der Kicks nach einem Drop
         └── db.rs            # (leer – Platzhalter für Szenen-Persistenz)
 ```
 
@@ -192,7 +193,7 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 - [x] **Gate + Refraktärzeit**: eine Schwellwert-Überschreitung öffnet das Gate für `KICK_OPEN_FRAMES`, damit Onset- und Sub-Phase eines Kicks zu **einem** Blitz verschmelzen; danach hält `kick_refractory_frames` das Gate zu, damit der Kick-Tail nicht nachtriggert
 - [x] **Envelope Follower** (sofortiger Attack, konfigurierbarer Release `smoothing_sub_bass`) statt symmetrischem Smoothing → scharfer Blitz pro Kick, dazwischen dunkel
 - [x] **Adaptive Peak-Normalisierung** für den Sub-Bass-Flux (abklingendes `flux_peak` mit `flux_peak_decay` + Stille-Boden `FLUX_PEAK_FLOOR`) → Kick-Helligkeit unabhängig von der Musiklautstärke. *(Hinweis: ersetzt die zwischenzeitlich verworfene „feste Divisor-Skalierung" – das adaptive Maximum-Tracking für Sub-Bass ist also wieder da, nur auf dem Flux statt der Amplitude)*
-- [x] bass/mid/high bleiben bei Amplitude + Maximum-Tracking (Decay 0.995 / 0.997). Mid/High nutzen denselben Envelope Follower wie der Sub-Bass (Release `smoothing_mid` / `smoothing_high`), damit Claps und Hi-Hats sichtbar blitzen. Pegel unter der Stille-Schwelle (`*_SILENCE` in `norm.rs`) bleiben dunkel, damit Rauschen in Pausen nicht hochnormalisiert wird. Folge: Die Drop-Erkennung mittelt alle vier Bänder und löst dadurch öfter aus, `drop_threshold` / `drop_factor` vor dem Einschalten von `drop_strobe` neu einstellen
+- [x] bass/mid/high bleiben bei Amplitude + Maximum-Tracking (Decay 0.995 / 0.997). Mid/High nutzen denselben Envelope Follower wie der Sub-Bass (Release `smoothing_mid` / `smoothing_high`), damit Claps und Hi-Hats sichtbar blitzen. Pegel unter der Stille-Schwelle (`*_SILENCE` in `norm.rs`) bleiben dunkel, damit Rauschen in Pausen nicht hochnormalisiert wird.
 - [x] **Offline-Pipeline** (`pipeline.rs`, `FrameOutput` mit allen Zwischenstufen) + **Test-Harness** (`fl-audio/tests/harness.rs`): synthetische Kick-Szenarien mit Ground-Truth, CSV-Export nach `target/harness/*.csv`, Metriken (Erkennungsrate, False-Positives/min, Kontrast, Timing, Flash-Breite). Plot-Script `tools/plot_harness.py`
 - [x] Finales Tuning autonom mit **Claude Fable 5** über die Harness-Metriken → deutlich besser als vorher
 - [x] Alle Kick-Parameter liegen in `config/audio.toml` (`flux_sensitivity`, `flux_window_frames`, `flux_peak_decay`, `flux_threshold_floor`, `kick_refractory_frames`, `fft_window_frames`)
@@ -204,13 +205,18 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 - [x] `fl-engine` Crate angelegt (scene.rs, drop.rs, mapping.rs, lib.rs)
 - [x] Fixture-Assignment: feste Farbe + Frequenz-Response (gewichtete Summe)
 - [x] Dimmer-Berechnung: `weighted_value()` auf `FrequencyResponse`
-- [x] Drop-Detection: Energie-History, Schwellwert, prozentualer Abfall
-- [x] Drop-Strobe: X Frames Strobe pro Fixture (`strobe_duration_frames`), Reset danach
+- [x] Drop-Detection (`fl-audio/src/drop.rs`): löst aus, wenn der Beat nach mindestens `drop_breakdown_secs` Breakdown in voller Stärke zurückkommt, nicht mehr beim Energie-Abfall. Bestätigt wird auf dem zweiten Kick, weil sich der erste nicht von einem Fill am Ende des Aufbaus unterscheiden lässt. Arbeitet pro Audio-Frame auf den rohen Pegeln und vergleicht nur Verhältnisse, ist also unabhängig von Lautstärke und Band-Normalisierung. Parameter `drop_*` in `config/audio.toml`, Regressionstests mit den Pegeln zweier Live-Aufnahmen (`fl-audio/tests/data/live_*.csv`)
+- [x] Drop-Strobe: nach einem Drop blitzen die Lampen `strobe_duration_frames` lang bei jedem Kick weiß, dazwischen sind sie dunkel. Der eingebaute Strobe der Lampen (Kanal +7) bleibt aus, weil er dem Takt nicht folgen kann. Kommt etwa 1 s lang kein Kick, endet der Strobe vorzeitig. Das Szenen-Flag `drop_strobe` ist der Hauptschalter, das Flag der Zuweisung wählt die Lampe. Die Engine erkennt neue Drops am Zähler in `BandEnergies`
 - [x] Engine-Loop: **15ms Takt** (~66 fps), `thread::spawn`
 - [x] Szenen zur Laufzeit wechselbar (`set_scene()`)
 - [x] Default-Szene als Startzustand
 - [x] Grundfunktion getestet – Lampe reagiert auf Musik ✅ (aktuell nur 1 Fixture aktiv, Rest in `main.rs` auskommentiert)
 - [x] Profil-Rotation: Rollen (Farbe + Response) wandern per `rotation_period_secs` über die Fixtures. Offset-Index `(i + rotation_offset) % n`, Takt über `Instant`/`elapsed()` als Engine-State, Guard bei Periode ≤ 0. `apply_assignment` nimmt Fixture/Farbe/Response getrennt, damit Adresse (Slot `i`) und Rolle (Slot `i+offset`) gemischt werden können. Sanity-Check: `offset == 0` = identisches Verhalten wie ohne Rotation
+- [ ] **TODO (du):** Aufnahmen zum Prüfen der Drop-Erkennung machen, damit sie nicht nur zu einem Lied passt:
+  - 3–5 weitere Songs aus verschiedenen Genres mit `cargo run -- --debug-csv name.csv` aufnehmen und jeweils notieren, wann der Drop wirklich kommt
+  - 1–2 davon nur zum Gegenprüfen zurückhalten, nicht zum Einstellen verwenden
+  - dazu ein ruhiges Lied ohne Drop, um Fehlalarme zu finden
+- [ ] Idee für später: Drop-Strobe nur bei Liedern mit hoher Energie auslösen
 - [ ] Szenen-Loader: TOML für Factory-Szenen (kommt nach Webserver)
 - [ ] `db.rs` ist als `mod` eingebunden, aber leer – Persistenz-Platzhalter noch auszufüllen
 
@@ -247,7 +253,7 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 | Thema | Entscheidung | Status |
 |---|---|---|
 | Szenen-Persistenz | TOML für Factory-Szenen + SQLite für User-Szenen | ✅ entschieden |
-| Drop-Detection Parameter | X Frames Hochphase + Y% Abfall – konfigurierbar in `audio.toml` | ✅ entschieden |
+| Drop-Detection Parameter | Dauer des Breakdowns + wie viel stärker die Kicks zurückkommen – konfigurierbar in `audio.toml` | ✅ entschieden |
 
 ---
 

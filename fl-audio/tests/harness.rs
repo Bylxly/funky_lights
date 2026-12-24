@@ -550,10 +550,9 @@ fn make_config(p: &Params) -> AudioConfig {
         0.2,  // smoothing_bass
         0.75, // smoothing_mid
         0.75, // smoothing_high
-        0.6,  // drop_threshold
-        0.4,  // drop_factor
-        10,   // drop_min_high_frames
-        8,    // strobe_duration_frames
+        16.0, // drop_breakdown_secs
+        2.5,  // drop_kick_ratio
+        260,  // strobe_duration_frames
         p.sensitivity,
         p.window_frames,
         p.peak_decay,
@@ -739,6 +738,57 @@ fn noise_after_music_stays_dark() {
         bass < 0.02 && mid < 0.02 && high < 0.02,
         "noise lights up: bass {bass:.2}, mid {mid:.2}, high {high:.2}"
     );
+}
+
+/// Times (s) at which the pipeline reports a drop.
+fn drop_times(samples: &[f32]) -> Vec<f32> {
+    let mut pipeline = Pipeline::new(make_config(&Params::default()));
+    samples
+        .chunks_exact(BUFFER_SIZE as usize)
+        .enumerate()
+        .filter_map(|(f, samples)| pipeline.process_frame(samples).is_drop.then_some(f as f32 * FRAME_MS / 1000.0))
+        .collect()
+}
+
+/// Full beat with a breakdown (only hats, claps and pad) between `from` and `to` seconds.
+fn song_with_breakdown(from: f32, to: f32) -> Vec<f32> {
+    let sr = SAMPLE_RATE as f32;
+    let mut samples = build_scenario("busy_128", 128.0, 40.0, BUSY, |_| 1.0).samples;
+    let breakdown_layers = Layers { kicks: false, bass_stabs: false, ..BUSY };
+    let breakdown = build_scenario("breakdown", 128.0, 40.0, breakdown_layers, |_| 1.0).samples;
+    let range = (from * sr) as usize..(to * sr) as usize;
+    samples[range.clone()].copy_from_slice(&breakdown[range]);
+    samples
+}
+
+/// The drop is the beat coming back (on its second kick), not the moment the energy falls.
+#[test]
+fn drop_fires_when_the_beat_returns() {
+    let drops = drop_times(&song_with_breakdown(12.0, 30.0));
+    assert_eq!(drops.len(), 1, "{drops:?}");
+    assert!((30.0..30.8).contains(&drops[0]), "{drops:?}");
+}
+
+#[test]
+fn steady_beats_and_short_breaks_are_no_drops() {
+    for scenario in standard_scenarios() {
+        let drops = drop_times(&scenario.samples);
+        assert!(drops.is_empty(), "{}: {drops:?}", scenario.name);
+    }
+    for length in [1.0, 4.0, 12.0] {
+        let drops = drop_times(&song_with_breakdown(12.0, 12.0 + length));
+        assert!(drops.is_empty(), "{length} s break: {drops:?}");
+    }
+}
+
+#[test]
+fn next_song_after_silence_is_no_drop() {
+    let song = build_scenario("busy_128", 128.0, 12.0, BUSY, |_| 1.0).samples;
+    let mut samples = song.clone();
+    samples.extend(vec![0.0; 5 * SAMPLE_RATE as usize]);
+    samples.extend(song);
+    let drops = drop_times(&samples);
+    assert!(drops.is_empty(), "{drops:?}");
 }
 
 #[test]

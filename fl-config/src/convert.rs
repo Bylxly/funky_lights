@@ -69,19 +69,14 @@ impl TryFrom<RawAudioConfig> for AudioConfig {
                 reason: "needs to be between 0.0 and 1.0".into()})
         }
         
-        if value.drop_threshold > 1.0 || value.drop_threshold < 0.0 {
-            return Err(InvalidValue {field: "drop_threshold".into(),
-                reason: "needs to be between 0.0 and 1.0".into()})
+        if !(value.drop_breakdown_secs >= 5.0 && value.drop_breakdown_secs <= 60.0) {
+            return Err(InvalidValue {field: "drop_breakdown_secs".into(),
+                reason: "needs to be between 5.0 and 60.0".into()});
         }
-        
-        if value.drop_factor > 1.0 || value.drop_factor < 0.0 {
-            return Err(InvalidValue {field: "drop_factor".into(),
-                reason: "needs to be between 0.0 and 1.0".into()})
-        }
-        
-        if value.drop_min_high_frames == 0 {
-            return Err(InvalidValue {field: "drop_min_high_frames".into(),
-                reason: "needs to be greater than 0".into()});
+
+        if !(value.drop_kick_ratio >= 1.0) {
+            return Err(InvalidValue {field: "drop_kick_ratio".into(),
+                reason: "needs to be at least 1.0".into()});
         }
 
         if value.strobe_duration_frames == 0 {
@@ -121,9 +116,8 @@ impl TryFrom<RawAudioConfig> for AudioConfig {
             value.smoothing_bass,
             value.smoothing_mid,
             value.smoothing_high,
-            value.drop_threshold,
-            value.drop_factor,
-            value.drop_min_high_frames,
+            value.drop_breakdown_secs,
+            value.drop_kick_ratio,
             value.strobe_duration_frames,
             value.flux_sensitivity,
             value.flux_window_frames,

@@ -15,3 +15,12 @@ pub(crate) fn apply_assignment(
 
     controller.set_channels(start_address, &[dimmer, r, g, b, w, 0, 0, 0])
 }
+
+/// One frame of the drop strobe: full white or dark. The strobe channel of the
+/// lamp stays off, because its built-in strobe cannot follow the beat.
+pub(crate) fn apply_flash(fixture: &Fixture, is_lit: bool, controller: &mut DmxController) {
+    let dimmer = if is_lit { 255 } else { 0 };
+    let start_address = fixture.get_start_address() as usize;
+
+    controller.set_channels(start_address, &[dimmer, 255, 255, 255, 255, 0, 0, 0])
+}

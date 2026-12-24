@@ -39,28 +39,28 @@ fn main() {
                 Arc::clone(&fixture1_arc),
                 (200, 0, 0, 0),     // Rot - Sub Bass
                 FrequencyResponse::new(1.0, 0.0, 0.0, 0.0),
-                false
+                true
             ),
             FixtureAssignment::new(
                 Arc::clone(&fixture2_arc),
                 (0, 0, 200, 0),     // Blau - Bass
                 FrequencyResponse::new(0.0, 0.3, 0.0, 0.0),
-                false
+                true
             ),
             FixtureAssignment::new(
                 Arc::clone(&fixture3_arc),
                 (0, 100, 0, 0),     // Grün - Mid
                 FrequencyResponse::new(0.0, 0.0, 0.3, 0.0),
-                false
+                true
             ),
             FixtureAssignment::new(
                 Arc::clone(&fixture4_arc),
                 (0, 0, 0, 100),     // Weiß - High
                 FrequencyResponse::new(0.0, 0.0, 0.0, 0.3),
-                false
+                true
             ),
         ],
-        false,
+        true,   // Drop-Strobe für die ganze Szene
     );
 
     let engine = Engine::new(dmx_controller, band_energies.clone(), audio_config.clone());

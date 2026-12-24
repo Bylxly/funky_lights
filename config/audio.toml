@@ -8,10 +8,17 @@ smoothing_bass        = 0.2
 # (higher = longer fade-out and calmer light, lower = sharper flashes)
 smoothing_mid         = 0.75
 smoothing_high        = 0.75
-drop_threshold        = 0.6
-drop_factor           = 0.4
-drop_min_high_frames  = 10
-strobe_duration_frames = 8
+
+# --- drop detection: the beat comes back after a long breakdown ---
+# how long the beat has to be gone before the drop, in seconds; a shorter
+# break is no drop (a fill in the last 2.5 s is allowed)
+drop_breakdown_secs    = 16.0
+# how many times stronger than in the breakdown the kicks have to be
+# (higher = fewer false alarms, but more missed drops)
+drop_kick_ratio        = 2.5
+# how long the lamps flash on every kick after a drop, in engine frames of
+# 15 ms (260 = 4 s, about 8 beats)
+strobe_duration_frames = 260
 
 # --- kick detection (tuned via fl-audio/tests/harness.rs, see metrics_report) ---
 # multiplier on the flux median for the adaptive threshold
