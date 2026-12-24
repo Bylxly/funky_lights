@@ -1,5 +1,5 @@
-use crate::drop::DropStrobe;
-use crate::mapping::{apply_assignment, apply_strobe};
+use crate::drop::{DropStrobe, StrobeState};
+use crate::mapping::{apply_assignment, apply_flash};
 use crate::scene::Scene;
 use fl_config::{AudioConfig, BandEnergies};
 use fl_dmx::DmxController;
@@ -56,15 +56,16 @@ impl Engine {
             }
 
             let scene = self.scene.lock().unwrap();
-            let strobe = self.drop_strobe.update(bands.get_drop_count()) && scene.get_drop_strobe();
+            let strobe = self.drop_strobe.update(bands.get_drop_count(), bands.get_sub_bass());
+            let strobe_is_on = strobe != StrobeState::Off && scene.get_drop_strobe();
 
             let assignments = scene.get_assignments();
             let n = assignments.len();
             for i in 0..n {
                 let lamp = &assignments[i];
                 let role = &assignments[(i + self.rotation_offset) % n];
-                if strobe && lamp.get_drop_strobe() {
-                    apply_strobe(lamp.get_fixture(), &mut self.controller);
+                if strobe_is_on && lamp.get_drop_strobe() {
+                    apply_flash(lamp.get_fixture(), strobe == StrobeState::Flash, &mut self.controller);
                 } else {
                     apply_assignment(
                         lamp.get_fixture(),

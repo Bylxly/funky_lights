@@ -554,7 +554,7 @@ fn make_config(p: &Params) -> AudioConfig {
         3.0,  // drop_kick_ratio
         4.0,  // drop_bass_ratio
         16.0, // drop_cooldown_secs
-        60,   // strobe_duration_frames
+        260,  // strobe_duration_frames
         p.sensitivity,
         p.window_frames,
         p.peak_decay,

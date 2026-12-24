@@ -19,8 +19,9 @@ drop_kick_ratio        = 3.0
 drop_bass_ratio        = 4.0
 # after a drop, ignore further drops for this many seconds
 drop_cooldown_secs     = 16.0
-# length of the drop strobe in engine frames of 15 ms (60 = 0.9 s)
-strobe_duration_frames = 60
+# how long the lamps flash on every kick after a drop, in engine frames of
+# 15 ms (260 = 4 s, about 8 beats)
+strobe_duration_frames = 260
 
 # --- kick detection (tuned via fl-audio/tests/harness.rs, see metrics_report) ---
 # multiplier on the flux median for the adaptive threshold

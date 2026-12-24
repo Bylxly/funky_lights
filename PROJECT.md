@@ -135,7 +135,7 @@ funky_lights/
         ├── lib.rs           # Engine-Render-Loop, Strobe-Handling, set_scene()
         ├── scene.rs         # Scene, FixtureAssignment, FrequencyResponse
         ├── mapping.rs       # apply_assignment: Bänder→DMX-Kanäle
-        ├── drop.rs          # DropStrobe: Strobe-Dauer nach einem Drop
+        ├── drop.rs          # DropStrobe: Blitze im Takt der Kicks nach einem Drop
         └── db.rs            # (leer – Platzhalter für Szenen-Persistenz)
 ```
 
@@ -206,7 +206,7 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 - [x] Fixture-Assignment: feste Farbe + Frequenz-Response (gewichtete Summe)
 - [x] Dimmer-Berechnung: `weighted_value()` auf `FrequencyResponse`
 - [x] Drop-Detection (`fl-audio/src/drop.rs`): löst aus, wenn Kick und Bass nach einem Breakdown zurückkommen, nicht mehr beim Energie-Abfall. Arbeitet pro Audio-Frame auf den rohen Pegeln und vergleicht nur Verhältnisse, ist also unabhängig von Lautstärke und Band-Normalisierung. Parameter `drop_*` in `config/audio.toml`, Regressionstest mit den Pegeln einer Live-Aufnahme (`fl-audio/tests/data/live_two_drops.csv`)
-- [x] Drop-Strobe: `strobe_duration_frames` lang volles Weiß + Strobe-Kanal. Das Szenen-Flag `drop_strobe` ist der Hauptschalter, das Flag der Zuweisung wählt die Lampe. Die Engine erkennt neue Drops am Zähler in `BandEnergies`
+- [x] Drop-Strobe: nach einem Drop blitzen die Lampen `strobe_duration_frames` lang bei jedem Kick weiß, dazwischen sind sie dunkel. Der eingebaute Strobe der Lampen (Kanal +7) bleibt aus, weil er dem Takt nicht folgen kann. Kommt etwa 1 s lang kein Kick, endet der Strobe vorzeitig. Das Szenen-Flag `drop_strobe` ist der Hauptschalter, das Flag der Zuweisung wählt die Lampe. Die Engine erkennt neue Drops am Zähler in `BandEnergies`
 - [x] Engine-Loop: **15ms Takt** (~66 fps), `thread::spawn`
 - [x] Szenen zur Laufzeit wechselbar (`set_scene()`)
 - [x] Default-Szene als Startzustand
