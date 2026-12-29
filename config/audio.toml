@@ -18,7 +18,7 @@ drop_breakdown_secs    = 16.0
 drop_kick_ratio        = 2.5
 # how long the lamps flash on every kick after a drop, in engine frames of
 # 15 ms (260 = 4 s, about 8 beats)
-strobe_duration_frames = 260
+strobe_duration_frames = 390
 
 # --- kick detection (tuned via fl-audio/tests/harness.rs, see metrics_report) ---
 # multiplier on the flux median for the adaptive threshold
