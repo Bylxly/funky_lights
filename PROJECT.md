@@ -104,7 +104,8 @@ Ein in **Rust** geschriebenes System, das auf einem **Raspberry Pi** läuft und:
 funky_lights/
 ├── Cargo.toml              # Workspace-Root ([package] + [workspace])
 ├── src/
-│   └── main.rs             # Binary: verdrahtet AudioAnalyzer + Engine + DmxController
+│   ├── main.rs             # Binary: verdrahtet AudioAnalyzer + Engine + DmxController
+│   └── manual.rs           # Manueller Modus zum Ausrichten (--manual)
 ├── config/
 │   ├── fixtures.toml       # Fixture-Profile + Instanzen (TOML)
 │   └── audio.toml          # Audio-/FFT-/Kick-/Drop-Parameter (TOML)
@@ -209,6 +210,7 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 - [x] Engine-Loop: **15ms Takt** (~66 fps), `thread::spawn`
 - [x] Szenen zur Laufzeit wechselbar (`set_scene()`)
 - [x] Default-Szene als Startzustand
+- [x] Manueller Modus zum Ausrichten (`src/manual.rs`): `cargo run -- --manual` stellt die Lampen fest auf Weiß, Bedienung per Tastatur. Läuft ohne Audio und ohne Engine; statische Szenen übers Webportal brauchen weiterhin den Command-Channel aus Phase 4
 - [x] Grundfunktion getestet – Lampe reagiert auf Musik ✅ (aktuell nur 1 Fixture aktiv, Rest in `main.rs` auskommentiert)
 - [x] Profil-Rotation: Rollen (Farbe + Response) wandern per `rotation_period_secs` über die Fixtures. Offset-Index `(i + rotation_offset) % n`, Takt über `Instant`/`elapsed()` als Engine-State, Guard bei Periode ≤ 0. `apply_assignment` nimmt Fixture/Farbe/Response getrennt, damit Adresse (Slot `i`) und Rolle (Slot `i+offset`) gemischt werden können. Sanity-Check: `offset == 0` = identisches Verhalten wie ohne Rotation
 - [ ] Szenen-Loader: TOML für Factory-Szenen (kommt nach Webserver)
