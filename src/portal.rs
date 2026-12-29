@@ -1,25 +1,54 @@
 //! Connects the web portal to the light engine.
 
+use fl_config::Fixture;
+use fl_config::look::MusicLook;
+use fl_engine::scene::Scene;
 use fl_engine::{EngineHandle, StaticLight};
-use fl_web::{Mode, Setting};
+use fl_web::{Lights, Look, Mode, Setting};
 use std::io;
 use std::net::{IpAddr, UdpSocket};
+use std::path::Path;
+use std::sync::Arc;
 use tokio::net::TcpListener;
 
 const PORT: u16 = 8080;
+/// Saved scenes and the last state, next to `config/`.
+const DATABASE: &str = "funky_lights.db";
+
+struct EngineLights {
+    engine: EngineHandle,
+    fixtures: Vec<Arc<Fixture>>,
+    looks: Vec<MusicLook>,
+}
+
+impl Lights for EngineLights {
+    fn set_lamp(&self, lamp: usize, setting: Setting) {
+        self.engine.set_lamp(lamp, static_light(setting));
+    }
+
+    fn set_look(&self, look: usize) {
+        self.engine.set_scene(Scene::from_look(&self.looks[look], &self.fixtures));
+    }
+}
 
 /// Serves the portal to the whole network; blocks until it fails.
-pub fn run(labels: Vec<String>, engine: EngineHandle) -> io::Result<()> {
+pub fn run(fixtures: Vec<Arc<Fixture>>, looks: Vec<MusicLook>, engine: EngineHandle) -> io::Result<()> {
+    let labels = fixtures.iter().map(|fixture| fixture.label.clone()).collect();
+    let shown_looks = looks
+        .iter()
+        .map(|look| Look {
+            name: look.name.clone(),
+            colors: look.roles.iter().map(|role| role.color).collect(),
+        })
+        .collect();
     tokio::runtime::Runtime::new()?.block_on(async {
         let listener = TcpListener::bind(("0.0.0.0", PORT)).await?;
         println!("Portal: http://localhost:{PORT}");
         if let Some(ip) = lan_ip() {
             println!("Portal am Handy: http://{ip}:{PORT}");
         }
-        fl_web::serve(listener, labels, move |lamp, setting| {
-            engine.set_lamp(lamp, static_light(setting))
-        })
-        .await
+        let lights = EngineLights { engine, fixtures, looks };
+        fl_web::serve(listener, labels, shown_looks, Path::new(DATABASE), lights).await
     })
 }
 

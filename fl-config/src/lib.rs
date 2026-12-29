@@ -1,5 +1,6 @@
 mod raw;
 mod convert;
+pub mod look;
 pub mod loader;
 
 use std::sync::Arc;
@@ -9,6 +10,9 @@ use thiserror::Error;
 pub enum ConfigError {
     #[error("'{type_name}' name cannot be empty")]
     EmptyName {type_name: &'static str},
+
+    #[error("There is more than one {type_name} named '{name}'")]
+    DuplicateName {type_name: &'static str, name: String},
 
     #[error("Fixture '{fixture}' has invalid address: {address}")]
     InvalidAddress {fixture: String, address: u16},

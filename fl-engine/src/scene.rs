@@ -1,3 +1,4 @@
+use fl_config::look::MusicLook;
 use fl_config::{BandEnergies, Fixture};
 use std::sync::Arc;
 
@@ -99,13 +100,32 @@ impl Default for Scene {
 }
 
 impl Scene {
-    pub fn new(name: String, assignments: Vec<FixtureAssignment>, drop_strobe: bool) -> Self {
+    pub fn new(
+        name: String,
+        assignments: Vec<FixtureAssignment>,
+        rotation_period_secs: f32,
+        drop_strobe: bool,
+    ) -> Self {
         Self {
             name,
             assignments,
-            rotation_period_secs: 15.0,
+            rotation_period_secs,
             drop_strobe
         }
+    }
+
+    /// Hands the roles of a loaded look to the lamps in order, repeating them
+    /// when there are more lamps than roles.
+    pub fn from_look(look: &MusicLook, fixtures: &[Arc<Fixture>]) -> Self {
+        let assignments = fixtures
+            .iter()
+            .zip(look.roles.iter().cycle())
+            .map(|(fixture, role)| {
+                let response = FrequencyResponse::new(role.sub_bass, role.bass, role.mid, role.high);
+                FixtureAssignment::new(Arc::clone(fixture), role.color.into(), response, true)
+            })
+            .collect();
+        Self::new(look.name.clone(), assignments, look.rotation_secs, look.drop_strobe)
     }
 
     pub(crate) fn get_name(&self) -> &String {
