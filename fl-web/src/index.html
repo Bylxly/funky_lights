@@ -48,6 +48,26 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .bright input { grid-column: 1 / -1; width: 100%; height: 2.5rem; margin: 0; accent-color: var(--text); }
 .copy { width: 100%; min-height: 2.75rem; margin-top: .4rem; border: 1px solid var(--edge); border-radius: .55rem; background: none; }
 
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.chips button, .actions button { min-height: 2.75rem; padding: .4rem .9rem; border: 1px solid var(--edge); border-radius: .55rem; background: none; overflow-wrap: anywhere; }
+.chips button { background: var(--case); text-align: start; }
+.chips button[aria-pressed=true] { background: var(--text); border-color: var(--text); color: var(--floor); font-weight: 600; }
+.chips small { font-weight: 400; }
+.chips .dots { display: flex; gap: .25rem; margin-top: .3rem; }
+.chips .dots span { width: .9rem; height: .9rem; border-radius: 50%; background: var(--light); }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+.actions button { flex: 1 1 auto; }
+#scenes ~ .actions button { padding: .4rem .5rem; font-size: .85rem; }
+#edit { min-height: 2.75rem; margin: -.6rem 0 -.6rem auto; padding: 0; border: 0; background: none; color: var(--quiet); text-decoration: underline; text-underline-offset: .2em; }
+.hint { margin: 0; color: var(--quiet); font-size: .9rem; }
+
+dialog { width: min(24rem, calc(100vw - 2rem)); padding: 1.1rem; border: 1px solid var(--edge); border-radius: 1rem; background: var(--case); color: var(--text); }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+dialog label { display: block; margin-top: .9rem; color: var(--quiet); font-size: .9rem; }
+dialog input { width: 100%; height: 2.75rem; margin-top: .3rem; padding: 0 .75rem; border: 1px solid var(--edge); border-radius: .55rem; background: var(--groove); color: var(--text); font: inherit; font-size: 1rem; }
+dialog .main { background: var(--text); border-color: var(--text); color: var(--floor); font-weight: 600; }
+
+#error { position: fixed; inset: auto 1rem calc(1rem + env(safe-area-inset-bottom)); max-width: 32rem; margin: 0 auto; padding: .7rem .9rem; border-radius: .75rem; background: var(--alert); color: #241500; }
 #offline { margin: 0 0 1rem; padding: .7rem .9rem; border-radius: .75rem; background: var(--alert); color: #241500; }
 body.offline main { opacity: .4; pointer-events: none; }
 [hidden] { display: none !important; }
@@ -57,11 +77,49 @@ body.offline main { opacity: .4; pointer-events: none; }
 <p id="offline" role="status" hidden>Keine Verbindung zur Lichtanlage. Neuer Versuch läuft.</p>
 <main>
   <section class="case all">
+    <div class="head"><h1>Szenen</h1><button type="button" id="edit">Bearbeiten</button></div>
+    <p class="hint" id="no-scenes">Stell die Lampen ein und speichere sie hier als Szene.</p>
+    <div class="chips" id="scenes"></div>
+    <div class="actions">
+      <button type="button" id="overwrite">Änderungen speichern</button>
+      <button type="button" id="add">Als neue Szene speichern</button>
+    </div>
+  </section>
+  <section class="case all" id="look-section">
+    <div class="head"><h1>Musik-Look</h1></div>
+    <div class="chips" id="looks"></div>
+  </section>
+  <section class="case all">
     <div class="head"><h1>Alle Lampen</h1></div>
     <div class="modes" id="all-modes"></div>
   </section>
   <div id="lamps"></div>
 </main>
+
+<p id="error" role="alert" hidden></p>
+
+<dialog id="name-dialog" aria-labelledby="name-title">
+  <form method="dialog">
+    <h2 id="name-title"></h2>
+    <label>Name <input id="name" maxlength="40" required autocomplete="off" enterkeyhint="done"></label>
+    <div class="actions">
+      <button type="button" id="delete">Löschen</button>
+      <button type="button" id="cancel">Abbrechen</button>
+      <button class="main">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <form method="dialog">
+    <h2 id="delete-title"></h2>
+    <p class="hint">Die Lampen leuchten weiter wie jetzt.</p>
+    <div class="actions">
+      <button value="cancel">Abbrechen</button>
+      <button class="main" value="delete">Löschen</button>
+    </div>
+  </form>
+</dialog>
 
 <template id="lamp">
   <section class="case lamp">
@@ -85,8 +143,12 @@ const COLORS = {
 };
 /** After a touch, wait this long before showing what other phones did to that lamp. */
 const SETTLE_MS = 400;
+const ERROR_MS = 6000;
+
+const byId = (id) => document.getElementById(id);
 
 let socket;
+let state;               // as last sent by the server
 let lamps = [];          // as shown here
 const cards = [];        // one per lamp: { root, show }
 const unsent = new Set();
@@ -99,7 +161,9 @@ function connect() {
   const own = socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   own.onmessage = (event) => {
     setOffline(false);
-    receive(JSON.parse(event.data));
+    const answer = JSON.parse(event.data);
+    if (answer.error) showError(answer.error);
+    else receive(answer);
   };
   own.onclose = () => {
     if (own !== socket) return;
@@ -109,7 +173,7 @@ function connect() {
 }
 
 function setOffline(offline) {
-  document.getElementById("offline").hidden = !offline;
+  byId("offline").hidden = !offline;
   document.body.classList.toggle("offline", offline);
   if (offline) {
     unsent.clear();
@@ -117,18 +181,31 @@ function setOffline(offline) {
   }
 }
 
+function showError(text) {
+  byId("error").textContent = text;
+  byId("error").hidden = false;
+  clearTimeout(showError.later);
+  showError.later = setTimeout(() => { byId("error").hidden = true; }, ERROR_MS);
+}
+
 /** Skips lamps being changed right now, or old echoes would pull the slider back. */
-function receive(state) {
-  if (cards.length !== state.length) build(state);
-  state.forEach((lamp, index) => {
+function receive(next) {
+  state = next;
+  if (cards.length !== state.lamps.length) build();
+  state.lamps.forEach((lamp, index) => {
     const wait = (touched[index] ?? -Infinity) + SETTLE_MS - performance.now();
     if (wait <= 0) lamps[index] = lamp;
   });
   clearTimeout(receive.later);
-  if (state.some((lamp, index) => lamps[index] !== lamp)) {
+  if (state.lamps.some((lamp, index) => lamps[index] !== lamp)) {
     receive.later = setTimeout(() => receive(state), SETTLE_MS);
   }
+  renderScenes();
   render();
+}
+
+function send(request) {
+  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(request));
 }
 
 function change(index, setting) {
@@ -143,9 +220,7 @@ function change(index, setting) {
 function flush() {
   for (const index of unsent) {
     const { mode, color, brightness } = lamps[index];
-    if (socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ lamp: index, mode, color, brightness }));
-    }
+    send({ action: "set_lamp", lamp: index, mode, color, brightness });
   }
   unsent.clear();
 }
@@ -165,12 +240,104 @@ function addModes(root, choose) {
     button.setAttribute("aria-pressed", button.dataset.mode === current));
 }
 
-function build(state) {
-  lamps = [...state];
+/** The scene decides about every lamp, so changes still on their way are dropped. */
+function loadScene(id) {
+  unsent.clear();
+  touched.length = 0;
+  send({ action: "load_scene", id });
+}
+
+/** Sends what is on its way first, so the scene gets what the page shows. */
+function saveScene(request) {
+  flush();
+  send(request);
+}
+
+const activeScene = () => state.scenes.find((scene) => scene.id === state.active);
+
+function chip(text, pressed, choose) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = text;
+  button.setAttribute("aria-pressed", pressed);
+  button.addEventListener("click", choose);
+  return button;
+}
+
+/** A role's color at full brightness, because the lamps are brighter than a screen. */
+function dot([red, green, blue, white]) {
+  const parts = [red + white, green + white, blue + white];
+  const scale = 255 / Math.max(...parts, 1);
+  const span = document.createElement("span");
+  span.style.setProperty("--light", `rgb(${parts.map((part) => Math.round(part * scale)).join(" ")})`);
+  return span;
+}
+
+/** Rebuilds the buttons only if they differ, so that none disappears under a finger or loses focus. */
+function renderScenes() {
+  const { scenes, active, changed, looks, look } = state;
+  const shown = JSON.stringify([scenes, active, changed, looks, look]);
+  if (shown === renderScenes.shown) return;
+  renderScenes.shown = shown;
+
+  byId("no-scenes").hidden = scenes.length > 0;
+  byId("scenes").replaceChildren(...scenes.map(({ id, name }) => {
+    const button = chip(name, id === active, () => loadScene(id));
+    if (id === active && changed) {
+      const mark = document.createElement("small");
+      mark.textContent = " • geändert";
+      button.append(mark);
+    }
+    return button;
+  }));
+  byId("overwrite").hidden = !changed;
+  byId("edit").hidden = !activeScene();
+
+  byId("look-section").hidden = looks.length < 2;
+  byId("looks").replaceChildren(...looks.map(({ name, colors }, index) => {
+    const button = chip(name, index === look, () => send({ action: "set_look", look: index }));
+    const dots = document.createElement("span");
+    dots.className = "dots";
+    dots.append(...colors.map(dot));
+    button.append(dots);
+    return button;
+  }));
+}
+
+/** Asks for a name; `scene` is the one to rename, or nothing for a new one. */
+function askName(scene) {
+  const dialog = byId("name-dialog"), input = byId("name");
+  byId("name-title").textContent = scene ? "Szene bearbeiten" : "Neue Szene";
+  byId("delete").hidden = !scene;
+  input.value = scene?.name ?? "";
+  dialog.querySelector("form").onsubmit = () => {
+    const name = input.value;
+    if (scene) send({ action: "rename_scene", id: scene.id, name });
+    else saveScene({ action: "add_scene", name });
+  };
+  byId("delete").onclick = () => {
+    dialog.close();
+    askDelete(scene);
+  };
+  dialog.showModal();
+}
+
+function askDelete({ id, name }) {
+  const dialog = byId("delete-dialog");
+  byId("delete-title").textContent = `„${name}“ löschen?`;
+  dialog.returnValue = "";
+  dialog.onclose = () => {
+    if (dialog.returnValue === "delete") send({ action: "delete_scene", id });
+  };
+  dialog.showModal();
+}
+
+function build() {
+  lamps = [...state.lamps];
   cards.length = 0;
   touched.length = 0;
-  document.getElementById("lamps").replaceChildren(...state.map((lamp, index) => {
-    const root = document.getElementById("lamp").content.firstElementChild.cloneNode(true);
+  byId("lamps").replaceChildren(...state.lamps.map((lamp, index) => {
+    const root = byId("lamp").content.firstElementChild.cloneNode(true);
     const find = (selector) => root.querySelector(selector);
     const picker = find("input[type=color]"), slider = find("input[type=range]");
 
@@ -213,7 +380,11 @@ function render() {
   showAllModes(modes.size === 1 ? [...modes][0] : null);
 }
 
-const showAllModes = addModes(document.getElementById("all-modes"), (mode) => changeAll({ mode }));
+const showAllModes = addModes(byId("all-modes"), (mode) => changeAll({ mode }));
+byId("overwrite").addEventListener("click", () => saveScene({ action: "overwrite_scene", id: state.active }));
+byId("add").addEventListener("click", () => askName());
+byId("edit").addEventListener("click", () => askName(activeScene()));
+byId("cancel").addEventListener("click", () => byId("name-dialog").close());
 connect();
 </script>
 </body>

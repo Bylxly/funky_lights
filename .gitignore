@@ -115,3 +115,6 @@ http-client.private.env.json
 # JetBrains IDE
 .idea/
 *.iml
+
+# Saved scenes and the last state of the lamps
+funky_lights.db*

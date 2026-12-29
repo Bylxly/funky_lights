@@ -13,7 +13,7 @@ Ein in **Rust** geschriebenes System, das auf einem **Raspberry Pi** läuft und:
 - **PAR-Scheinwerfer** über einen **USB→DMX-Adapter** ansteuert
 - Eine **responsive Web-App** als Steuerung für das Handy bereitstellt (auch mobil/Hotspot)
 - Sowohl **vollautomatisch** auf Musik reagiert, als auch **manuelle Szenen/Overrides** erlaubt
-- Szenen werden **persistent gespeichert** (SQLite oder TOML – noch offen)
+- Szenen werden **persistent gespeichert** (SQLite, Musik-Looks in TOML)
 
 ---
 
@@ -108,6 +108,7 @@ funky_lights/
 │   └── portal.rs           # Verbindet Webportal und Engine, Port 8080
 ├── config/
 │   ├── fixtures.toml       # Fixture-Profile + Instanzen (TOML)
+│   ├── looks.toml          # Musik-Looks: Farben und Bänder je Rolle (TOML)
 │   └── audio.toml          # Audio-/FFT-/Kick-/Drop-Parameter (TOML)
 ├── fl-config/              # ✅ Fertig
 │   └── src/
@@ -115,6 +116,7 @@ funky_lights/
 │       │                    # BandEnergies, BandConfig, AudioConfig
 │       ├── raw.rs           # RawConfig, RawFixtureProfile, RawAudioConfig, ...
 │       ├── convert.rs       # TryFrom Raw→Validated
+│       ├── look.rs          # MusicLook, Role, load_music_looks()
 │       └── loader.rs        # load_fixture_config(), load_audio_config()
 ├── fl-dmx/                 # ✅ Fertig
 │   └── src/
@@ -134,7 +136,10 @@ funky_lights/
 ├── fl-web/                 # Webportal (axum + WebSocket)
 │   ├── src/
 │   │   ├── lib.rs           # Server, hält alle offenen Seiten synchron
-│   │   ├── lamp.rs          # Modus, Farbe, Helligkeit je Lampe (serde, später Szenen)
+│   │   ├── lamp.rs          # Modus, Farbe, Helligkeit je Lampe
+│   │   ├── scene.rs         # Inhalt einer gespeicherten Szene
+│   │   ├── state.rs         # Gemeinsamer Zustand aller Seiten + ihre Anfragen
+│   │   ├── store.rs         # SQLite: Szenen und letzter Zustand
 │   │   └── index.html       # Die Seite, steckt per include_str! im Programm
 │   └── tests/portal.rs      # Spricht mit dem Server wie die Seite
 └── fl-engine/              # 🔄 fast fertig
@@ -143,8 +148,7 @@ funky_lights/
         ├── show.rs          # Aktueller Zustand + EngineHandle (Befehle zur Laufzeit)
         ├── scene.rs         # Scene, FixtureAssignment, FrequencyResponse
         ├── mapping.rs       # apply_assignment: Bänder→DMX-Kanäle
-        ├── drop.rs          # DropStrobe: Blitze im Takt der Kicks nach einem Drop
-        └── db.rs            # (leer – Platzhalter für Szenen-Persistenz)
+        └── drop.rs          # DropStrobe: Blitze im Takt der Kicks nach einem Drop
 ```
 
 ---
@@ -159,7 +163,7 @@ funky_lights/
 | Web-Server (REST + WS) | `axum` |
 | Async Runtime | `tokio` |
 | Serialisierung | `serde` / `serde_json` |
-| Persistenz (Szenen) | `sqlx` (SQLite) oder TOML – **noch offen** |
+| Persistenz (Szenen) | `rusqlite` (SQLite wird mitkompiliert) |
 | Bluetooth Audio (Pi-seitig) | System: `bluez` + `pipewire`/`pulseaudio` |
 | Spotify Connect | System: `librespot` (eigenständiger Prozess) |
 | Logging | `tracing` |
@@ -219,18 +223,19 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 - [x] Szenen zur Laufzeit wechselbar (`EngineHandle::set_scene()`)
 - [x] Default-Szene als Startzustand
 - [x] Manueller Modus zum Ausrichten (`src/manual.rs`): `cargo run -- --manual` stellt die Lampen fest auf Weiß, Bedienung per Tastatur. Läuft ohne Audio und ohne Engine; statisches Licht im laufenden Betrieb stellt das Webportal
-- [x] Grundfunktion getestet – Lampe reagiert auf Musik ✅ (aktuell nur 1 Fixture aktiv, Rest in `main.rs` auskommentiert)
+- [x] Grundfunktion getestet – Lampe reagiert auf Musik ✅
 - [x] Profil-Rotation: Rollen (Farbe + Response) wandern per `rotation_period_secs` über die Fixtures. Offset-Index `(i + rotation_offset) % n`, Takt über `Instant`/`elapsed()` als Engine-State, Guard bei Periode ≤ 0. `apply_assignment` nimmt Fixture/Farbe/Response getrennt, damit Adresse (Slot `i`) und Rolle (Slot `i+offset`) gemischt werden können. Sanity-Check: `offset == 0` = identisches Verhalten wie ohne Rotation
 - [x] Drop-Strobe nur bei passenden Liedern: Der Bass muss zwischen den Kicks weiterrollen (`drop_bass_fullness`, mittlerer / höchster Bass innerhalb eines Schlags). Gemessen an Live-Aufnahmen: Hip-Hop etwa 0,3, Eurodance 0,4, Tekk/Schranz/Trance 0,5 bis 0,75
 - [ ] **TODO (du):** Drop-Erkennung mit Liedern gegenprüfen, die nicht zum Einstellen benutzt wurden (die sieben Aufnahmen bis 29.12. sind alle verbraucht): 2–3 harte Songs mit notierter Drop-Zeit und 2–3, bei denen kein Strobe kommen soll. Aufnehmen mit `cargo run -- --debug-csv name.csv`
-- [ ] Szenen-Loader: TOML für Factory-Szenen (kommt nach Webserver)
-- [ ] `db.rs` ist als `mod` eingebunden, aber leer – Persistenz-Platzhalter noch auszufüllen
+- [x] Musik-Looks aus `config/looks.toml` statt fest in `main.rs`; Änderungen an der Datei gelten nach einem Neustart
 
 ### Phase 4 – Web-App & API
 - [x] `axum`-Server, WebSocket für Live-Updates (`cargo run`, dann `http://<IP>:8080`, ohne Passwort)
 - [x] Je Lampe Musik / Statisch / Aus, Farbe und Helligkeit. Die Rolle einer statischen Lampe fehlt der Musik, bis die Rotation sie weitergibt
 - [x] Responsive Frontend
-- [ ] Szenen speichern und laden (`Setting` in `fl-web` ist dafür schon serialisierbar)
+- [x] Szenen speichern, laden, umbenennen und löschen. Eine Szene enthält den Musik-Look und je Lampe Modus, Farbe und Helligkeit. Lampen und Looks werden über ihren Namen gefunden: Neue Lampen stehen in alten Szenen auf Musik, ein fehlender Look wird durch den ersten ersetzt
+- [x] Nach einem Neustart gilt der letzte Zustand, auch ungespeichert. Er wird höchstens einmal pro Sekunde geschrieben
+- [ ] Musik-Looks im Portal bearbeiten (mögliche Erweiterung)
 - [ ] Live-FFT-Visualisierung (optional)
 - [x] **Live-Szenenwechsel + Rotations-Reset**: `Engine::start()` liefert ein `EngineHandle`, dessen Befehle der Render-Loop über einen Channel abholt. Eine neue Szene startet die Rotation neu
 
@@ -252,6 +257,7 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 | Entscheidung | Gewählt | Begründung |
 |---|---|---|
 | Portal-Protokoll | Nur WebSocket, kein REST | Seite schickt je Änderung eine Lampe, Server schickt immer den ganzen Zustand; dadurch bleiben mehrere Handys synchron |
+| Speicherort der Szenen | `fl-web/src/store.rs`, Datei `funky_lights.db` neben `config/` | Eine Szene besteht aus den Einstellungen des Portals, die Engine kennt sie nicht. Inhalt als JSON, damit neue Felder kein Datenbank-Update brauchen |
 | Fixture→DMX Übersetzung | In `fl-engine`, nicht `fl-dmx` | `fl-dmx` bleibt low-level, keine Abhängigkeit zu `fl-config`, keine zirkulären Deps |
 
 ---
@@ -260,9 +266,9 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 
 | Thema | Entscheidung | Status |
 |---|---|---|
-| Szenen-Persistenz | TOML für Factory-Szenen + SQLite für User-Szenen | ✅ entschieden |
+| Szenen-Persistenz | TOML für Musik-Looks + SQLite für User-Szenen | ✅ entschieden |
 | Drop-Detection Parameter | Dauer des Breakdowns + wie viel stärker die Kicks zurückkommen – konfigurierbar in `audio.toml` | ✅ entschieden |
 
 ---
 
-*Letzte Aktualisierung: 2026-12-29 (Webportal mit Schalter je Lampe)*
+*Letzte Aktualisierung: 2026-12-29 (Szenen und Musik-Looks im Webportal)*

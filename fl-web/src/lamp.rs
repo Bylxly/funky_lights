@@ -1,4 +1,4 @@
-//! What the portal knows about each lamp. Serializable, so it can be saved as a scene later.
+//! What the portal knows about each lamp.
 
 use serde::{Deserialize, Serialize};
 

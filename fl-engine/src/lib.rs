@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 pub mod scene;
 mod drop;
 mod mapping;
-mod db;
 mod show;
 
 pub use show::{EngineHandle, StaticLight};

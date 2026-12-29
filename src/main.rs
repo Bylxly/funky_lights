@@ -1,9 +1,10 @@
 use fl_audio::AudioAnalyzer;
 use fl_config::BandEnergies;
 use fl_config::loader::{load_audio_config, load_fixture_config};
+use fl_config::look::load_music_looks;
 use fl_dmx::DmxController;
 use fl_engine::Engine;
-use fl_engine::scene::{FixtureAssignment, FrequencyResponse, Scene};
+use fl_engine::scene::Scene;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -21,8 +22,13 @@ fn main() {
         std::process::exit(2);
     });
 
-    let (profiles, mut fixtures) = load_fixture_config(Path::new("config/fixtures.toml"))
+    let (_, fixtures) = load_fixture_config(Path::new("config/fixtures.toml"))
         .expect("Failed to load fixtures");
+
+    let fixtures: Vec<_> = fixtures.into_iter().map(Arc::new).collect();
+
+    let looks = load_music_looks(Path::new("config/looks.toml"))
+        .expect("Failed to load music looks");
 
     let audio_config = load_audio_config(Path::new("config/audio.toml"))
         .expect("Failed to load audio config");
@@ -33,51 +39,12 @@ fn main() {
 
     let dmx_controller = unsafe { DmxController::new() }.unwrap();
 
-    let labels = fixtures.iter().map(|fixture| fixture.label.clone()).collect();
-
-    let fixture1_arc = Arc::new(fixtures.remove(0));
-    let fixture2_arc = Arc::new(fixtures.remove(0));
-    let fixture3_arc = Arc::new(fixtures.remove(0));
-    let fixture4_arc = Arc::new(fixtures.remove(0));
-
-    let scene = Scene::new(
-        "Test".into(),
-        vec![
-            FixtureAssignment::new(
-                Arc::clone(&fixture1_arc),
-                (200, 0, 0, 0),     // Rot - Sub Bass
-                FrequencyResponse::new(1.0, 0.0, 0.0, 0.0),
-                true
-            ),
-            FixtureAssignment::new(
-                Arc::clone(&fixture2_arc),
-                (0, 0, 100, 0),     // Blau - Bass
-                FrequencyResponse::new(0.0, 0.3, 0.0, 0.0),
-                true
-            ),
-            FixtureAssignment::new(
-                Arc::clone(&fixture3_arc),
-                //(0, 100, 0, 0),     // Grün - Mid
-                (200, 0, 0, 0),     // Rot - Sub Bass
-                FrequencyResponse::new(1.0, 0.0, 0.0, 0.0),
-                true
-            ),
-            FixtureAssignment::new(
-                Arc::clone(&fixture4_arc),
-                (100, 0, 50, 0),     // Weiß - High
-                FrequencyResponse::new(0.0, 0.0, 0.0, 0.3),
-                true
-            ),
-        ],
-        true,   // Drop-Strobe für die ganze Szene
-    );
-
     let engine = Engine::new(dmx_controller, band_energies.clone(), audio_config.clone());
     let handle = engine.start();
-    handle.set_scene(scene);
+    handle.set_scene(Scene::from_look(&looks[0], &fixtures));
 
     // The show goes on without the portal, for example when its port is taken.
-    if let Err(err) = portal::run(labels, handle) {
+    if let Err(err) = portal::run(fixtures, looks, handle) {
         eprintln!("Portal stopped: {err}");
     }
     loop {

@@ -134,6 +134,7 @@ mod tests {
     use super::*;
     use crate::scene::FrequencyResponse;
     use fl_config::loader::load_fixture_config;
+    use fl_config::look::{MusicLook, Role};
     use std::path::Path;
     use std::sync::Arc;
 
@@ -157,7 +158,7 @@ mod tests {
                 FixtureAssignment::new(Arc::new(fixture), (red, 0, 0, 0), response, false)
             })
             .collect();
-        Scene::new("Test".into(), assignments, false)
+        Scene::new("Test".into(), assignments, 15.0, false)
     }
 
     fn roles(show: &Show) -> Vec<u8> {
@@ -222,6 +223,28 @@ mod tests {
         }
         show.apply(Command::SetLamp { lamp: 3, light: None }, later);
         assert_eq!(roles(&show), [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn a_look_repeats_its_roles_when_there_are_more_lamps() {
+        let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("../config/fixtures.toml");
+        let (_, fixtures) = load_fixture_config(&config).unwrap();
+        let fixtures: Vec<_> = fixtures.into_iter().map(Arc::new).collect();
+        let role = |red| Role { color: [red, 0, 0, 0], sub_bass: 1.0, bass: 0.0, mid: 0.0, high: 0.0 };
+        let look = MusicLook {
+            name: "Look".into(),
+            rotation_secs: 5.0,
+            drop_strobe: true,
+            roles: vec![role(1), role(2), role(3)],
+        };
+
+        let start = Instant::now();
+        let mut show = Show::new();
+        show.apply(Command::SetScene(Scene::from_look(&look, &fixtures)), start);
+        assert_eq!(roles(&show), [1, 2, 3, 1]);
+        assert!(show.has_drop_strobe());
+        show.rotate(start + Duration::from_secs(5));
+        assert_eq!(roles(&show), [2, 3, 1, 1]);
     }
 
     #[test]

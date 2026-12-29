@@ -31,9 +31,13 @@ pub fn load_fixture_config(path: &Path) -> Result<(Vec<Arc<FixtureProfile>>, Vec
         )?)
     }
 
-    // Check if fixtures are overlapping
+    // Check if fixtures are overlapping, or share a label: saved scenes find lamps by it
     for i in 0..fixtures.len() {
         for j in (i + 1)..fixtures.len() {
+            if fixtures[i].label == fixtures[j].label {
+                return Err(ConfigError::DuplicateName {
+                    type_name: "Fixture", name: fixtures[i].label.clone()})
+            }
             let start_a = fixtures[i].get_start_address();
             let start_b = fixtures[j].get_start_address();
             let end_a = start_a + fixtures[i].get_profile().channels().len() as u16 - 1;

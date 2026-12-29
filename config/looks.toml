@@ -1,0 +1,47 @@
+# Music looks: how the lamps react while they are set to "Musik".
+# Pick one in the portal; the first one is used until you do.
+# Restart the program after changing this file.
+#
+# name           shown in the portal. Saved scenes find their look by this
+#                name; after renaming it they use the first look.
+# rotation_secs  after this many seconds each role moves on to the next lamp
+#                (0 = the roles stay where they are)
+# drop_strobe    whether the lamps flash white on the kicks after a drop
+# roles          one per lamp; with more lamps than roles they repeat
+#   color        [red, green, blue, white], each from 0 to 255
+#   sub_bass, bass, mid, high
+#                what the brightness follows. Kicks are in sub_bass. With
+#                several values the lamp follows their weighted average.
+
+[[looks]]
+name          = "Rot-Blau"
+rotation_secs = 15.0
+drop_strobe   = true
+roles = [
+    { color = [200, 0, 0, 0],  sub_bass = 1.0 },
+    { color = [0, 0, 100, 0],  bass = 1.0 },
+    { color = [200, 0, 0, 0],  sub_bass = 1.0 },
+    { color = [100, 0, 50, 0], high = 1.0 },
+]
+
+[[looks]]
+name          = "Neon"
+rotation_secs = 10.0
+drop_strobe   = true
+roles = [
+    { color = [255, 0, 110, 0], sub_bass = 1.0 },
+    { color = [0, 180, 200, 0], bass = 1.0 },
+    { color = [110, 0, 255, 0], sub_bass = 1.0 },
+    { color = [0, 220, 60, 0],  high = 1.0 },
+]
+
+[[looks]]
+name          = "Feuer"
+rotation_secs = 20.0
+drop_strobe   = false
+roles = [
+    { color = [255, 0, 0, 0],   sub_bass = 1.0 },
+    { color = [255, 60, 0, 0],  bass = 1.0 },
+    { color = [255, 110, 0, 0], mid = 1.0 },
+    { color = [200, 80, 0, 60], high = 1.0 },
+]
