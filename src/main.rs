@@ -9,9 +9,15 @@ use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::Duration;
 
+mod manual;
+
 fn main() {
+    if std::env::args().skip(1).eq(["--manual"]) {
+        return run_manual();
+    }
+
     let debug_csv = parse_debug_csv(std::env::args().skip(1)).unwrap_or_else(|err| {
-        eprintln!("{err}\nUsage: funky_lights [--debug-csv [PATH]]");
+        eprintln!("{err}\nUsage: funky_lights [--manual | --debug-csv [PATH]]");
         std::process::exit(2);
     });
 
@@ -70,6 +76,14 @@ fn main() {
     loop {
         sleep(Duration::from_millis(100))
     }
+}
+
+/// Steady light for aiming the lamps. Needs the DMX adapter, but no audio input.
+fn run_manual() {
+    let (_, fixtures) = load_fixture_config(Path::new("config/fixtures.toml"))
+        .expect("Failed to load fixtures");
+    let dmx_controller = unsafe { DmxController::new() }.expect("Failed to open DMX adapter");
+    manual::run(dmx_controller, &fixtures).expect("Failed to read input");
 }
 
 /// Reads the command line: `--debug-csv [PATH]` turns on the pipeline log.
