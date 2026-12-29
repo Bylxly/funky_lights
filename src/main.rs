@@ -70,8 +70,8 @@ fn main() {
     );
 
     let engine = Engine::new(dmx_controller, band_energies.clone(), audio_config.clone());
-    engine.set_scene(scene);
-    engine.start();
+    let handle = engine.start();
+    handle.set_scene(scene);
 
     loop {
         sleep(Duration::from_millis(100))
