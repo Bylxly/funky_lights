@@ -14,13 +14,15 @@ pub trait Lights: Send + Sync {
     fn set_lamp(&self, lamp: usize, setting: Setting);
     /// Switches the lamps on music to the look with that index.
     fn set_look(&self, look: usize);
+    /// Switches the lamps on ambience to the one with that index.
+    fn set_ambience(&self, ambience: usize);
 }
 
-/// A music look as the page shows it.
+/// A music look or an ambience as the page shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Look {
     pub name: String,
-    /// Red, green, blue, white of each role.
+    /// Red, green, blue, white of each role or step.
     pub colors: Vec<[u8; 4]>,
 }
 
@@ -34,6 +36,7 @@ pub(crate) enum Request {
         setting: Setting,
     },
     SetLook { look: usize },
+    SetAmbience { ambience: usize },
     LoadScene { id: i64 },
     /// Saves what the lamps do now as a new scene.
     AddScene { name: String },
@@ -48,6 +51,9 @@ pub(crate) struct State {
     /// Never empty.
     looks: Vec<Look>,
     look: usize,
+    /// Never empty.
+    ambiences: Vec<Look>,
+    ambience: usize,
     scenes: Vec<SavedScene>,
     active: Option<i64>,
 }
@@ -58,6 +64,8 @@ pub(crate) struct View<'a> {
     lamps: &'a [Lamp],
     looks: &'a [Look],
     look: usize,
+    ambiences: &'a [Look],
+    ambience: usize,
     scenes: Vec<SceneView<'a>>,
     active: Option<i64>,
     /// The lamps no longer show what the active scene has saved.
@@ -72,17 +80,23 @@ struct SceneView<'a> {
 
 impl State {
     /// Starts with every lamp on music in the first look.
-    pub(crate) fn new(labels: Vec<String>, looks: Vec<Look>, scenes: Vec<SavedScene>) -> Self {
+    pub(crate) fn new(
+        labels: Vec<String>,
+        looks: Vec<Look>,
+        ambiences: Vec<Look>,
+        scenes: Vec<SavedScene>,
+    ) -> Self {
         assert!(!looks.is_empty(), "the portal needs a music look");
+        assert!(!ambiences.is_empty(), "the portal needs an ambience");
         let lamps = labels
             .into_iter()
             .map(|label| Lamp { label, setting: Setting::default() })
             .collect();
-        Self { lamps, looks, look: 0, scenes, active: None }
+        Self { lamps, looks, look: 0, ambiences, ambience: 0, scenes, active: None }
     }
 
     pub(crate) fn restore(&mut self, snapshot: &Snapshot) {
-        self.look = self.show(&snapshot.scene);
+        (self.look, self.ambience) = self.show(&snapshot.scene);
         self.active = snapshot.active.filter(|&id| self.scene(id).is_ok());
     }
 
@@ -92,6 +106,7 @@ impl State {
 
     pub(crate) fn send_all(&self, lights: &dyn Lights) {
         lights.set_look(self.look);
+        lights.set_ambience(self.ambience);
         for (index, lamp) in self.lamps.iter().enumerate() {
             lights.set_lamp(index, lamp.setting);
         }
@@ -102,6 +117,8 @@ impl State {
             lamps: &self.lamps,
             looks: &self.looks,
             look: self.look,
+            ambiences: &self.ambiences,
+            ambience: self.ambience,
             scenes: self.scenes.iter().map(|saved| SceneView { id: saved.id, name: &saved.name }).collect(),
             active: self.active,
             changed: self
@@ -131,10 +148,17 @@ impl State {
                 }
                 self.change_look(look, lights);
             }
+            Request::SetAmbience { ambience } => {
+                if ambience >= self.ambiences.len() {
+                    return Err("Dieses Ambiente gibt es nicht.".into());
+                }
+                self.change_ambience(ambience, lights);
+            }
             Request::LoadScene { id } => {
                 let scene = self.scene(id)?.scene.clone();
-                let look = self.show(&scene);
+                let (look, ambience) = self.show(&scene);
                 self.change_look(look, lights);
+                self.change_ambience(ambience, lights);
                 for (index, lamp) in self.lamps.iter().enumerate() {
                     lights.set_lamp(index, lamp.setting);
                 }
@@ -178,6 +202,14 @@ impl State {
         }
     }
 
+    /// Leaves the engine alone if the ambience stays, because a new one starts from the beginning.
+    fn change_ambience(&mut self, ambience: usize, lights: &dyn Lights) {
+        if ambience != self.ambience {
+            self.ambience = ambience;
+            lights.set_ambience(ambience);
+        }
+    }
+
     fn position(&self, id: i64) -> Result<usize, String> {
         self.scenes
             .iter()
@@ -207,36 +239,46 @@ impl State {
     fn current(&self) -> Scene {
         Scene {
             look: self.looks[self.look].name.clone(),
+            ambience: self.ambiences[self.ambience].name.clone(),
             lamps: self.lamps.iter().map(|lamp| (lamp.label.clone(), lamp.setting)).collect(),
         }
     }
 
-    /// The look and the setting of each lamp that a scene means with today's lamps and looks.
-    fn resolve(&self, scene: &Scene) -> (usize, Vec<Setting>) {
+    /// The look, the ambience and the setting of each lamp that a scene means with today's config.
+    fn resolve(&self, scene: &Scene) -> (usize, usize, Vec<Setting>) {
         let look = self.looks.iter().position(|look| look.name == scene.look).unwrap_or(0);
+        let ambience = self.ambiences.iter().position(|ambience| ambience.name == scene.ambience).unwrap_or(0);
         let settings = self
             .lamps
             .iter()
             .map(|lamp| scene.lamps.get(&lamp.label).copied().unwrap_or_default())
             .collect();
-        (look, settings)
+        (look, ambience, settings)
     }
 
-    /// Takes over the lamps of a scene and returns its look.
-    fn show(&mut self, scene: &Scene) -> usize {
-        let (look, settings) = self.resolve(scene);
+    /// Takes over the lamps of a scene and returns its look and its ambience.
+    fn show(&mut self, scene: &Scene) -> (usize, usize) {
+        let (look, ambience, settings) = self.resolve(scene);
         for (lamp, setting) in self.lamps.iter_mut().zip(settings) {
             lamp.setting = setting;
         }
-        look
+        (look, ambience)
     }
 
-    /// Whether the lamps look like the scene. The color of a lamp that is not static does not count.
+    /// Whether the lamps look like the scene. What no lamp shows does not count: an ambience
+    /// that none is on, the color of a lamp that is not static, or the brightness of one on
+    /// music or off.
     fn shows(&self, scene: &Scene) -> bool {
-        let (look, settings) = self.resolve(scene);
+        let (look, ambience, settings) = self.resolve(scene);
         look == self.look
             && self.lamps.iter().zip(settings).all(|(lamp, saved)| {
-                lamp.setting == saved || (lamp.setting.mode == saved.mode && saved.mode != Mode::Static)
+                let now = lamp.setting;
+                now.mode == saved.mode
+                    && match now.mode {
+                        Mode::Music | Mode::Off => true,
+                        Mode::Static => now == saved,
+                        Mode::Ambience => now.brightness == saved.brightness && ambience == self.ambience,
+                    }
             })
     }
 }
@@ -254,6 +296,7 @@ mod tests {
     #[derive(Default)]
     struct Recorder {
         looks: Mutex<Vec<usize>>,
+        ambiences: Mutex<Vec<usize>>,
         lamps: Mutex<Vec<(usize, Setting)>>,
     }
 
@@ -263,6 +306,9 @@ mod tests {
         }
         fn set_look(&self, look: usize) {
             self.looks.lock().unwrap().push(look);
+        }
+        fn set_ambience(&self, ambience: usize) {
+            self.ambiences.lock().unwrap().push(ambience);
         }
     }
 
@@ -300,8 +346,9 @@ mod tests {
     }
 
     fn state(labels: &[&str], looks: &[&str], scenes: Vec<SavedScene>) -> State {
-        let looks = looks.iter().map(|&name| Look { name: name.into(), colors: vec![] }).collect();
-        State::new(labels.iter().map(|&label| label.into()).collect(), looks, scenes)
+        let named = |names: &[&str]| names.iter().map(|&name| Look { name: name.into(), colors: vec![] }).collect();
+        let labels = labels.iter().map(|&label| label.into()).collect();
+        State::new(labels, named(looks), named(&["Fire", "Sea"]), scenes)
     }
 
     fn settings(state: &State) -> Vec<Setting> {
@@ -351,6 +398,52 @@ mod tests {
         assert!(desk.changed());
         desk.set(0, Setting { mode: Mode::Music, ..RED });
         assert!(!desk.changed());
+    }
+
+    #[test]
+    fn a_scene_brings_back_its_ambience() {
+        let mut desk = Desk::new();
+        let calm = Setting { mode: Mode::Ambience, ..RED };
+        desk.set(0, calm);
+        desk.apply(Request::SetAmbience { ambience: 1 }).unwrap();
+        let id = desk.add("Abend");
+        assert!(desk.apply(Request::SetAmbience { ambience: 2 }).is_err());
+        assert!(!desk.changed());
+
+        desk.set(0, Setting { brightness: 7, ..calm });
+        assert!(desk.changed());
+        desk.set(0, Setting { color: [1, 2, 3], ..calm });
+        assert!(!desk.changed(), "the color does not show");
+        desk.apply(Request::SetAmbience { ambience: 0 }).unwrap();
+        assert!(desk.changed());
+        desk.lights = Recorder::default();
+
+        desk.apply(Request::LoadScene { id }).unwrap();
+        desk.apply(Request::LoadScene { id }).unwrap();
+        assert_eq!(*desk.lights.ambiences.lock().unwrap(), [1], "the same ambience keeps running");
+        assert_eq!(settings(&desk.state)[0], calm);
+
+        let mut restarted = state(&["A", "B"], &["One", "Two"], vec![]);
+        restarted.restore(&desk.state.snapshot());
+        assert_eq!(restarted.ambience, 1);
+    }
+
+    #[test]
+    fn an_ambience_that_no_lamp_shows_is_no_change() {
+        let mut desk = Desk::new();
+        desk.add("Party");
+        desk.apply(Request::SetAmbience { ambience: 1 }).unwrap();
+        assert!(!desk.changed());
+    }
+
+    #[test]
+    fn scenes_from_before_ambiences_still_load() {
+        let old = r#"{"look":"Two","lamps":{"A":{"mode":"static","color":[255,0,0],"brightness":100}}}"#;
+        let scene = serde_json::from_str(old).unwrap();
+        let mut state = state(&["A", "B"], &["One", "Two"], vec![SavedScene { id: 1, name: "Party".into(), scene }]);
+        state.apply(Request::LoadScene { id: 1 }, &Recorder::default(), None).unwrap();
+        assert_eq!((state.look, settings(&state)), (1, vec![RED, Setting::default()]));
+        assert!(!state.view().changed);
     }
 
     #[test]

@@ -1,0 +1,64 @@
+# Ambiences: calm light that ignores the music, for lamps set to "Ambiente".
+# Pick one in the portal; the first one is used until you do.
+# Restart the program after changing this file.
+#
+# name        shown in the portal. Saved scenes find their ambience by this
+#             name; after renaming it they use the first ambience.
+# effect      "flow":    fades from color to color and back to the first
+#             "flicker": flickers like a fire, each lamp on its own. List the
+#                        colors from the darkest to the brightest moment.
+# cycle_secs  flow: time for one round through all colors
+#             flicker: time from one flare to the next, about 0.5 to 2
+# spread      flow only: how far the lamps are apart, from 0 to 1
+#             (0 = all lamps have the same color, 1 = the lamps share out the
+#             whole round, small values = the color wanders through the room)
+# colors      [red, green, blue, white], each from 0 to 255
+
+[[ambiences]]
+name       = "Kaminfeuer"
+effect     = "flicker"
+cycle_secs = 0.9
+colors = [
+    [255, 15, 0, 0],
+    [255, 45, 0, 0],
+    [255, 85, 0, 10],
+]
+
+[[ambiences]]
+name       = "Sonnenuntergang"
+effect     = "flow"
+cycle_secs = 90.0
+spread     = 0.3
+colors = [
+    [255, 90, 0, 20],
+    [255, 40, 0, 0],
+    [255, 0, 40, 0],
+    [150, 0, 90, 0],
+    [255, 20, 10, 0],
+]
+
+[[ambiences]]
+name       = "Ozean"
+effect     = "flow"
+cycle_secs = 60.0
+spread     = 0.4
+colors = [
+    [0, 40, 255, 0],
+    [0, 150, 200, 0],
+    [0, 200, 110, 0],
+    [0, 110, 230, 0],
+]
+
+[[ambiences]]
+name       = "Regenbogen"
+effect     = "flow"
+cycle_secs = 60.0
+spread     = 0.3
+colors = [
+    [255, 0, 0, 0],
+    [255, 160, 0, 0],
+    [0, 255, 0, 0],
+    [0, 200, 200, 0],
+    [0, 0, 255, 0],
+    [200, 0, 200, 0],
+]

@@ -39,11 +39,12 @@ struct Portal {
 
 /// Serves the portal on `listener` until it fails. Puts the lamps back to what
 /// they did last according to the file at `database`, or else on music.
-/// `looks` must not be empty.
+/// `looks` and `ambiences` must not be empty.
 pub async fn serve(
     listener: TcpListener,
     labels: Vec<String>,
     looks: Vec<Look>,
+    ambiences: Vec<Look>,
     database: &Path,
     lights: impl Lights + 'static,
 ) -> io::Result<()> {
@@ -54,7 +55,7 @@ pub async fn serve(
             (None, Vec::new(), None)
         }
     };
-    let mut state = State::new(labels, looks, scenes);
+    let mut state = State::new(labels, looks, ambiences, scenes);
     if let Some(snapshot) = &snapshot {
         state.restore(snapshot);
     }

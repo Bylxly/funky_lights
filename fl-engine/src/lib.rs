@@ -10,11 +10,12 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 pub mod scene;
+mod ambience;
 mod drop;
 mod mapping;
 mod show;
 
-pub use show::{EngineHandle, StaticLight};
+pub use show::{EngineHandle, LampLight, StaticLight};
 
 pub struct Engine {
     controller:  DmxController,
@@ -59,7 +60,7 @@ impl Engine {
 
             for (i, lamp) in self.show.lamps().iter().enumerate() {
                 let fixture = lamp.get_fixture();
-                if let Some(light) = self.show.static_light(i) {
+                if let Some(light) = self.show.own_light(i, now) {
                     apply_static(fixture, light, &mut self.controller);
                 } else if strobe_is_on && lamp.get_drop_strobe() {
                     apply_flash(fixture, strobe == StrobeState::Flash, &mut self.controller);

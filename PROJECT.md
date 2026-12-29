@@ -108,6 +108,7 @@ funky_lights/
 │   └── portal.rs           # Verbindet Webportal und Engine, Port 8080
 ├── config/
 │   ├── fixtures.toml       # Fixture-Profile + Instanzen (TOML)
+│   ├── ambiences.toml      # Ambiente ohne Musik: Farben, Effekt und Tempo (TOML)
 │   ├── looks.toml          # Musik-Looks: Farben und Bänder je Rolle (TOML)
 │   └── audio.toml          # Audio-/FFT-/Kick-/Drop-Parameter (TOML)
 ├── fl-config/              # ✅ Fertig
@@ -116,6 +117,7 @@ funky_lights/
 │       │                    # BandEnergies, BandConfig, AudioConfig
 │       ├── raw.rs           # RawConfig, RawFixtureProfile, RawAudioConfig, ...
 │       ├── convert.rs       # TryFrom Raw→Validated
+│       ├── ambience.rs      # Ambience, Effect, load_ambiences()
 │       ├── look.rs          # MusicLook, Role, load_music_looks()
 │       └── loader.rs        # load_fixture_config(), load_audio_config()
 ├── fl-dmx/                 # ✅ Fertig
@@ -146,6 +148,7 @@ funky_lights/
     └── src/
         ├── lib.rs           # Engine-Render-Loop, Strobe-Handling
         ├── show.rs          # Aktueller Zustand + EngineHandle (Befehle zur Laufzeit)
+        ├── ambience.rs      # Berechnet Farbverlauf und Flackern je Lampe
         ├── scene.rs         # Scene, FixtureAssignment, FrequencyResponse
         ├── mapping.rs       # apply_assignment: Bänder→DMX-Kanäle
         └── drop.rs          # DropStrobe: Blitze im Takt der Kicks nach einem Drop
@@ -231,10 +234,13 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 
 ### Phase 4 – Web-App & API
 - [x] `axum`-Server, WebSocket für Live-Updates (`cargo run`, dann `http://<IP>:8080`, ohne Passwort)
-- [x] Je Lampe Musik / Statisch / Aus, Farbe und Helligkeit. Die Rolle einer statischen Lampe fehlt der Musik, bis die Rotation sie weitergibt
+- [x] Je Lampe Musik / Ambiente / Statisch / Aus, Farbe und Helligkeit. Die Rolle einer statischen Lampe fehlt der Musik, bis die Rotation sie weitergibt
 - [x] Responsive Frontend
 - [x] Szenen speichern, laden, umbenennen und löschen. Eine Szene enthält den Musik-Look und je Lampe Modus, Farbe und Helligkeit. Lampen und Looks werden über ihren Namen gefunden: Neue Lampen stehen in alten Szenen auf Musik, ein fehlender Look wird durch den ersten ersetzt
 - [x] Nach einem Neustart gilt der letzte Zustand, auch ungespeichert. Er wird höchstens einmal pro Sekunde geschrieben
+- [x] Modus „Ambiente“: ruhiges Licht ohne Musik (Kaminfeuer, Sonnenuntergang, Ozean, Regenbogen) aus `config/ambiences.toml`, Auswahl und Helligkeit im Portal, wird mit der Szene gespeichert. Kein Drop-Strobe auf diesen Lampen
+- [x] Start ohne Audiogerät: Lampen auf „Musik“ bleiben dann dunkel, alles andere geht (nur `--debug-csv` braucht Audio)
+- [ ] Eingebaute Presets der Lampen (Kanäle „Programme“ und „Macro Mode“) als weitere Auswahl (mögliche Erweiterung, braucht Modell oder Anleitung)
 - [ ] Musik-Looks im Portal bearbeiten (mögliche Erweiterung)
 - [ ] Live-FFT-Visualisierung (optional)
 - [x] **Live-Szenenwechsel + Rotations-Reset**: `Engine::start()` liefert ein `EngineHandle`, dessen Befehle der Render-Loop über einen Channel abholt. Eine neue Szene startet die Rotation neu
@@ -258,6 +264,7 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 |---|---|---|
 | Portal-Protokoll | Nur WebSocket, kein REST | Seite schickt je Änderung eine Lampe, Server schickt immer den ganzen Zustand; dadurch bleiben mehrere Handys synchron |
 | Speicherort der Szenen | `fl-web/src/store.rs`, Datei `funky_lights.db` neben `config/` | Eine Szene besteht aus den Einstellungen des Portals, die Engine kennt sie nicht. Inhalt als JSON, damit neue Felder kein Datenbank-Update brauchen |
+| Effekte im Modus „Ambiente“ | In `fl-engine` berechnet, nicht die Presets der Lampen | Lampen laufen aufeinander abgestimmt, Farben und Tempo sind frei wählbar, keine Abhängigkeit vom Lampenmodell |
 | Fixture→DMX Übersetzung | In `fl-engine`, nicht `fl-dmx` | `fl-dmx` bleibt low-level, keine Abhängigkeit zu `fl-config`, keine zirkulären Deps |
 
 ---
@@ -271,4 +278,4 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 
 ---
 
-*Letzte Aktualisierung: 2026-12-29 (Szenen und Musik-Looks im Webportal)*
+*Letzte Aktualisierung: 2026-12-29 (Modus „Ambiente“ ohne Musik)*
