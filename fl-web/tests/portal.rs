@@ -19,6 +19,7 @@ type Page = WebSocketStream<MaybeTlsStream<TcpStream>>;
 enum Light {
     Lamp(usize, Setting),
     Look(usize),
+    Ambience(usize),
 }
 
 struct Recorder(Sender<Light>);
@@ -29,6 +30,9 @@ impl Lights for Recorder {
     }
     fn set_look(&self, look: usize) {
         self.0.send(Light::Look(look)).unwrap();
+    }
+    fn set_ambience(&self, ambience: usize) {
+        self.0.send(Light::Ambience(ambience)).unwrap();
     }
 }
 
@@ -43,10 +47,12 @@ async fn start(database: &Path) -> Running {
     let address = listener.local_addr().unwrap();
     let (sender, lights) = channel();
     let labels = vec!["PAR 1".into(), "PAR 2".into()];
-    let looks = ["Rot-Blau", "Neon"].map(|name| Look { name: name.into(), colors: vec![[1, 2, 3, 4]] });
+    let look = |name: &str| Look { name: name.into(), colors: vec![[1, 2, 3, 4]] };
+    let looks = vec![look("Rot-Blau"), look("Neon")];
+    let ambiences = vec![look("Kaminfeuer"), look("Ozean")];
     let database = database.to_owned();
     let server = tokio::spawn(async move {
-        serve(listener, labels, looks.into(), &database, Recorder(sender)).await.unwrap();
+        serve(listener, labels, looks, ambiences, &database, Recorder(sender)).await.unwrap();
     });
     Running { address, lights, server }
 }
@@ -134,6 +140,8 @@ async fn scenes_and_the_last_state_survive_a_restart() {
     receive(&mut page).await;
     send(&mut page, json!({"action": "set_look", "look": 1})).await;
     receive(&mut page).await;
+    send(&mut page, json!({"action": "set_ambience", "ambience": 1})).await;
+    assert_eq!(receive(&mut page).await["ambience"], 1);
     tokio::time::sleep(Duration::from_millis(1500)).await;
     portal.server.abort();
 
@@ -142,7 +150,7 @@ async fn scenes_and_the_last_state_survive_a_restart() {
     let state = receive(&mut page).await;
     assert_eq!(
         portal.lights.try_iter().collect::<Vec<_>>(),
-        [Light::Look(1), Light::Lamp(0, Setting::default()), Light::Lamp(1, RED)]
+        [Light::Look(1), Light::Ambience(1), Light::Lamp(0, Setting::default()), Light::Lamp(1, RED)]
     );
     assert_eq!((&state["active"], &state["changed"]), (&id, &json!(true)));
 

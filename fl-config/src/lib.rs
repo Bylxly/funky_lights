@@ -1,5 +1,6 @@
 mod raw;
 mod convert;
+pub mod ambience;
 pub mod look;
 pub mod loader;
 

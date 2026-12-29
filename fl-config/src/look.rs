@@ -85,7 +85,7 @@ impl MusicLook {
     }
 }
 
-fn invalid(field: &str, reason: &str) -> ConfigError {
+pub(crate) fn invalid(field: &str, reason: &str) -> ConfigError {
     ConfigError::InvalidValue { field: field.into(), reason: reason.into() }
 }
 

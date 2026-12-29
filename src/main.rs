@@ -1,6 +1,7 @@
 use fl_audio::AudioAnalyzer;
 use fl_config::BandEnergies;
 use fl_config::loader::{load_audio_config, load_fixture_config};
+use fl_config::ambience::load_ambiences;
 use fl_config::look::load_music_looks;
 use fl_dmx::DmxController;
 use fl_engine::Engine;
@@ -30,12 +31,26 @@ fn main() {
     let looks = load_music_looks(Path::new("config/looks.toml"))
         .expect("Failed to load music looks");
 
+    let ambiences = load_ambiences(Path::new("config/ambiences.toml"))
+        .expect("Failed to load ambiences");
+
     let audio_config = load_audio_config(Path::new("config/audio.toml"))
         .expect("Failed to load audio config");
 
     let band_energies = Arc::new(Mutex::new(BandEnergies::new()));
-    let _analyzer = AudioAnalyzer::new(audio_config.clone(), Arc::clone(&band_energies), debug_csv.as_deref())
-        .expect("Failed to start audio input");
+    let analyzer = AudioAnalyzer::new(audio_config.clone(), Arc::clone(&band_energies), debug_csv.as_deref());
+    // Lamps that do not follow the music work without audio, but a recording needs it.
+    let _analyzer = match analyzer {
+        Ok(analyzer) => Some(analyzer),
+        Err(err) if debug_csv.is_some() => {
+            eprintln!("Failed to start audio input: {err}");
+            std::process::exit(1);
+        }
+        Err(err) => {
+            eprintln!("Kein Audioeingang ({err}). Lampen auf „Musik“ bleiben dunkel, alles andere geht.");
+            None
+        }
+    };
 
     let dmx_controller = unsafe { DmxController::new() }.unwrap();
 
@@ -44,7 +59,7 @@ fn main() {
     handle.set_scene(Scene::from_look(&looks[0], &fixtures));
 
     // The show goes on without the portal, for example when its port is taken.
-    if let Err(err) = portal::run(fixtures, looks, handle) {
+    if let Err(err) = portal::run(fixtures, looks, ambiences, handle) {
         eprintln!("Portal stopped: {err}");
     }
     loop {

@@ -29,14 +29,15 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 /* The lens shows what the lamp is doing. */
 .lens { flex: none; width: 2.25rem; height: 2.25rem; border-radius: 50%; border: 3px solid var(--groove); background: var(--groove); }
 .static .lens { background: var(--light); box-shadow: 0 0 1.4rem var(--light); }
+.ambience .lens { background: linear-gradient(135deg, var(--ambience)); }
 .music .lens { background: conic-gradient(#e5484d, #e5b648, #4cc38a, #4a8fe7, #a35ce0, #e5484d); }
 
-.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: .25rem; padding: .25rem; background: var(--groove); border-radius: .75rem; }
-.modes button { min-height: 2.75rem; border: 0; border-radius: .55rem; background: none; color: var(--quiet); }
+.modes { display: grid; grid-template-columns: repeat(4, auto); gap: .25rem; padding: .25rem; background: var(--groove); border-radius: .75rem; }
+.modes button { min-height: 2.75rem; padding: 0 .2rem; border: 0; border-radius: .55rem; background: none; color: var(--quiet); }
 .modes button[aria-pressed=true] { background: var(--text); color: var(--floor); font-weight: 600; }
 
 .light { margin-top: .9rem; }
-.lamp:not(.static) .light { display: none; }
+.lamp:not(.static, .ambience) .light, .lamp:not(.static) .colors { display: none; }
 .colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr)); gap: .5rem; }
 .colors button, .colors input { width: 100%; height: 2.75rem; padding: 0; border: 1px solid var(--edge); border-radius: .55rem; background: var(--swatch); }
 .colors button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--case), 0 0 0 4px var(--text); }
@@ -59,6 +60,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .actions button { flex: 1 1 auto; }
 #scenes ~ .actions button { padding: .4rem .5rem; font-size: .85rem; }
 #edit { min-height: 2.75rem; margin: -.6rem 0 -.6rem auto; padding: 0; border: 0; background: none; color: var(--quiet); text-decoration: underline; text-underline-offset: .2em; }
+.hint.below { margin-top: .6rem; }
 .hint { margin: 0; color: var(--quiet); font-size: .9rem; }
 
 dialog { width: min(24rem, calc(100vw - 2rem)); padding: 1.1rem; border: 1px solid var(--edge); border-radius: 1rem; background: var(--case); color: var(--text); }
@@ -88,6 +90,11 @@ body.offline main { opacity: .4; pointer-events: none; }
   <section class="case all" id="look-section">
     <div class="head"><h1>Musik-Look</h1></div>
     <div class="chips" id="looks"></div>
+  </section>
+  <section class="case all">
+    <div class="head"><h1>Ambiente</h1></div>
+    <div class="chips" id="ambiences"></div>
+    <p class="hint below" id="no-ambience">Gilt für Lampen, die du auf „Ambiente“ stellst.</p>
   </section>
   <section class="case all">
     <div class="head"><h1>Alle Lampen</h1></div>
@@ -136,7 +143,7 @@ body.offline main { opacity: .4; pointer-events: none; }
 </template>
 
 <script>
-const MODES = { music: "Musik", static: "Statisch", off: "Aus" };
+const MODES = { music: "Musik", ambience: "Ambiente", static: "Statisch", off: "Aus" };
 const COLORS = {
   Weiß: "#ffffff", Warmweiß: "#ffb46b", Rot: "#ff0000", Orange: "#ff6000", Gelb: "#ffc800",
   Grün: "#00ff00", Türkis: "#00ffc0", Blau: "#0000ff", Lila: "#8000ff", Pink: "#ff0080",
@@ -264,19 +271,33 @@ function chip(text, pressed, choose) {
   return button;
 }
 
-/** A role's color at full brightness, because the lamps are brighter than a screen. */
-function dot([red, green, blue, white]) {
+/** A lamp's color at full brightness, because the lamps are brighter than a screen. */
+function toLight([red, green, blue, white]) {
   const parts = [red + white, green + white, blue + white];
   const scale = 255 / Math.max(...parts, 1);
-  const span = document.createElement("span");
-  span.style.setProperty("--light", `rgb(${parts.map((part) => Math.round(part * scale)).join(" ")})`);
-  return span;
+  return `rgb(${parts.map((part) => Math.round(part * scale)).join(" ")})`;
+}
+
+/** Buttons with the colors of each look or ambience. */
+function lookChips(looks, current, choose) {
+  return looks.map(({ name, colors }, index) => {
+    const button = chip(name, index === current, () => choose(index));
+    const dots = document.createElement("span");
+    dots.className = "dots";
+    dots.append(...colors.map((color) => {
+      const dot = document.createElement("span");
+      dot.style.setProperty("--light", toLight(color));
+      return dot;
+    }));
+    button.append(dots);
+    return button;
+  });
 }
 
 /** Rebuilds the buttons only if they differ, so that none disappears under a finger or loses focus. */
 function renderScenes() {
-  const { scenes, active, changed, looks, look } = state;
-  const shown = JSON.stringify([scenes, active, changed, looks, look]);
+  const { scenes, active, changed, looks, look, ambiences, ambience } = state;
+  const shown = JSON.stringify([scenes, active, changed, looks, look, ambiences, ambience]);
   if (shown === renderScenes.shown) return;
   renderScenes.shown = shown;
 
@@ -294,14 +315,12 @@ function renderScenes() {
   byId("edit").hidden = !activeScene();
 
   byId("look-section").hidden = looks.length < 2;
-  byId("looks").replaceChildren(...looks.map(({ name, colors }, index) => {
-    const button = chip(name, index === look, () => send({ action: "set_look", look: index }));
-    const dots = document.createElement("span");
-    dots.className = "dots";
-    dots.append(...colors.map(dot));
-    button.append(dots);
-    return button;
-  }));
+  byId("looks").replaceChildren(...lookChips(looks, look, (index) => send({ action: "set_look", look: index })));
+  byId("ambiences").replaceChildren(
+    ...lookChips(ambiences, ambience, (index) => send({ action: "set_ambience", ambience: index })));
+  // A gradient needs two colors, so the first closes the round.
+  const { colors } = ambiences[ambience];
+  document.body.style.setProperty("--ambience", [...colors, colors[0]].map(toLight).join(", "));
 }
 
 /** Asks for a name; `scene` is the one to rename, or nothing for a new one. */
@@ -377,6 +396,7 @@ function build() {
 function render() {
   lamps.forEach((lamp, index) => cards[index](lamp));
   const modes = new Set(lamps.map((lamp) => lamp.mode));
+  byId("no-ambience").hidden = modes.has("ambience");
   showAllModes(modes.size === 1 ? [...modes][0] : null);
 }
 

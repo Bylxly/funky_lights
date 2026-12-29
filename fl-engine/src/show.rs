@@ -1,6 +1,8 @@
 //! What the lamps show right now, and the commands that change it while the engine runs.
 
+use crate::ambience;
 use crate::scene::{FixtureAssignment, Scene};
+use fl_config::ambience::Ambience;
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -13,9 +15,20 @@ pub struct StaticLight {
     pub brightness: u8,
 }
 
+/// What a lamp follows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LampLight {
+    /// The music scene.
+    Music,
+    Static(StaticLight),
+    /// The ambience, at most this bright.
+    Ambience { brightness: u8 },
+}
+
 pub(crate) enum Command {
     SetScene(Scene),
-    SetLamp { lamp: usize, light: Option<StaticLight> },
+    SetAmbience(Ambience),
+    SetLamp { lamp: usize, light: LampLight },
 }
 
 /// Controls a running engine. The render loop picks changes up with its next frame.
@@ -29,14 +42,18 @@ impl EngineHandle {
         Self { commands }
     }
 
-    /// Replaces the music scene and restarts its rotation. Lamps with a static light keep it.
+    /// Replaces the music scene and restarts its rotation. Lamps that do not follow the music stay as they are.
     pub fn set_scene(&self, scene: Scene) {
         self.send(Command::SetScene(scene));
     }
 
-    /// Gives a lamp a static light; `None` hands it back to the music.
+    /// Replaces the ambience and starts it from the beginning.
+    pub fn set_ambience(&self, ambience: Ambience) {
+        self.send(Command::SetAmbience(ambience));
+    }
+
     /// `lamp` is its position in the scene, starting at 0.
-    pub fn set_lamp(&self, lamp: usize, light: Option<StaticLight>) {
+    pub fn set_lamp(&self, lamp: usize, light: LampLight) {
         self.send(Command::SetLamp { lamp, light });
     }
 
@@ -49,7 +66,11 @@ impl EngineHandle {
 
 pub(crate) struct Show {
     scene: Scene,
-    static_lights: HashMap<usize, StaticLight>,
+    /// The lamps that do not follow the music.
+    own_lights: HashMap<usize, LampLight>,
+    /// Lamps on ambience stay dark until there is one.
+    ambience: Option<Ambience>,
+    ambience_start: Instant,
     rotation_offset: usize,
     last_rotation: Instant,
 }
@@ -58,7 +79,9 @@ impl Show {
     pub(crate) fn new() -> Self {
         Self {
             scene: Scene::default(),
-            static_lights: HashMap::new(),
+            own_lights: HashMap::new(),
+            ambience: None,
+            ambience_start: Instant::now(),
             rotation_offset: 0,
             last_rotation: Instant::now(),
         }
@@ -70,15 +93,19 @@ impl Show {
                 self.scene = scene;
                 self.restart_rotation(now);
             }
-            Command::SetLamp { lamp, light: Some(light) } => {
-                self.static_lights.insert(lamp, light);
+            Command::SetAmbience(ambience) => {
+                self.ambience = Some(ambience);
+                self.ambience_start = now;
             }
-            Command::SetLamp { lamp, light: None } => {
+            Command::SetLamp { lamp, light: LampLight::Music } => {
                 let music_was_off = self.music_lamps().next().is_none();
-                self.static_lights.remove(&lamp);
+                self.own_lights.remove(&lamp);
                 if music_was_off {
                     self.restart_rotation(now);
                 }
+            }
+            Command::SetLamp { lamp, light } => {
+                self.own_lights.insert(lamp, light);
             }
         }
     }
@@ -113,16 +140,27 @@ impl Show {
         self.lamps()
             .iter()
             .enumerate()
-            .filter(|(lamp, _)| !self.static_lights.contains_key(lamp))
+            .filter(|(lamp, _)| !self.own_lights.contains_key(lamp))
             .map(|(_, assignment)| assignment)
     }
 
-    pub(crate) fn static_light(&self, lamp: usize) -> Option<StaticLight> {
-        self.static_lights.get(&lamp).copied()
+    /// What the lamp shows at `now` if it does not follow the music.
+    pub(crate) fn own_light(&self, lamp: usize, now: Instant) -> Option<StaticLight> {
+        match *self.own_lights.get(&lamp)? {
+            LampLight::Music => None,
+            LampLight::Static(light) => Some(light),
+            LampLight::Ambience { brightness } => Some(match &self.ambience {
+                Some(ambience) => {
+                    let running = now.duration_since(self.ambience_start);
+                    ambience::light_at(ambience, lamp, self.lamps().len(), running, brightness)
+                }
+                None => StaticLight { color: (0, 0, 0, 0), brightness: 0 },
+            }),
+        }
     }
 
     /// The assignment whose color and response the lamp plays at the moment.
-    /// The role of a static lamp is skipped until the rotation moves it on.
+    /// The role of a lamp that does not follow the music is skipped until the rotation moves it on.
     pub(crate) fn role(&self, lamp: usize) -> &FixtureAssignment {
         let lamps = self.lamps();
         &lamps[(lamp + self.rotation_offset) % lamps.len()]
@@ -133,6 +171,7 @@ impl Show {
 mod tests {
     use super::*;
     use crate::scene::FrequencyResponse;
+    use fl_config::ambience::Effect;
     use fl_config::loader::load_fixture_config;
     use fl_config::look::{MusicLook, Role};
     use std::path::Path;
@@ -170,13 +209,13 @@ mod tests {
         let now = Instant::now();
         let mut show = show(now);
 
-        show.apply(Command::SetLamp { lamp: 1, light: Some(RED) }, now);
-        assert_eq!(show.static_light(1), Some(RED));
-        assert_eq!(show.static_light(0), None);
+        show.apply(Command::SetLamp { lamp: 1, light: LampLight::Static(RED) }, now);
+        assert_eq!(show.own_light(1, now), Some(RED));
+        assert_eq!(show.own_light(0, now), None);
         assert_eq!(show.music_lamps().count(), 3);
 
-        show.apply(Command::SetLamp { lamp: 1, light: None }, now);
-        assert_eq!(show.static_light(1), None);
+        show.apply(Command::SetLamp { lamp: 1, light: LampLight::Music }, now);
+        assert_eq!(show.own_light(1, now), None);
         assert_eq!(show.music_lamps().count(), 4);
     }
 
@@ -198,11 +237,11 @@ mod tests {
         let mut show = show(start);
         let later = start + Duration::from_secs(15);
         show.rotate(later);
-        show.apply(Command::SetLamp { lamp: 2, light: Some(RED) }, later);
+        show.apply(Command::SetLamp { lamp: 2, light: LampLight::Static(RED) }, later);
 
         show.apply(Command::SetScene(scene()), later);
         assert_eq!(roles(&show), [0, 1, 2, 3]);
-        assert_eq!(show.static_light(2), Some(RED));
+        assert_eq!(show.own_light(2, later), Some(RED));
         show.rotate(later + Duration::from_secs(14));
         assert_eq!(roles(&show), [0, 1, 2, 3]);
     }
@@ -214,14 +253,14 @@ mod tests {
         let later = start + Duration::from_secs(15);
         show.rotate(later);
 
-        show.apply(Command::SetLamp { lamp: 0, light: Some(RED) }, later);
-        show.apply(Command::SetLamp { lamp: 0, light: None }, later);
+        show.apply(Command::SetLamp { lamp: 0, light: LampLight::Static(RED) }, later);
+        show.apply(Command::SetLamp { lamp: 0, light: LampLight::Music }, later);
         assert_eq!(roles(&show), [1, 2, 3, 0]);
 
         for lamp in 0..4 {
-            show.apply(Command::SetLamp { lamp, light: Some(RED) }, later);
+            show.apply(Command::SetLamp { lamp, light: LampLight::Static(RED) }, later);
         }
-        show.apply(Command::SetLamp { lamp: 3, light: None }, later);
+        show.apply(Command::SetLamp { lamp: 3, light: LampLight::Music }, later);
         assert_eq!(roles(&show), [0, 1, 2, 3]);
     }
 
@@ -248,10 +287,35 @@ mod tests {
     }
 
     #[test]
+    fn an_ambience_runs_on_its_lamps_only_and_starts_when_it_is_set() {
+        let ambience = |red| Ambience {
+            name: "Test".into(),
+            effect: Effect::Flow,
+            cycle_secs: 10.0,
+            spread: 0.0,
+            colors: vec![[red, 0, 0, 0], [0, 0, 0, 0]],
+        };
+        let red_at = |show: &Show, now| show.own_light(1, now).unwrap().color.0;
+        let start = Instant::now();
+        let mut show = show(start);
+        show.apply(Command::SetLamp { lamp: 1, light: LampLight::Ambience { brightness: 90 } }, start);
+        assert_eq!(red_at(&show, start), 0);
+
+        show.apply(Command::SetAmbience(ambience(200)), start);
+        let later = start + Duration::from_secs(5);
+        assert_eq!(show.own_light(1, start).unwrap().brightness, 90);
+        assert_eq!((red_at(&show, start), red_at(&show, later)), (200, 0));
+        assert_eq!(show.own_light(0, later), None);
+
+        show.apply(Command::SetAmbience(ambience(100)), later);
+        assert_eq!(red_at(&show, later), 100);
+    }
+
+    #[test]
     fn a_lamp_that_does_not_exist_changes_nothing() {
         let now = Instant::now();
         let mut show = show(now);
-        show.apply(Command::SetLamp { lamp: 99, light: Some(RED) }, now);
+        show.apply(Command::SetLamp { lamp: 99, light: LampLight::Static(RED) }, now);
         assert_eq!(show.music_lamps().count(), 4);
     }
 }

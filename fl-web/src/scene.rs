@@ -4,11 +4,14 @@ use crate::lamp::Setting;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Looks and lamps are kept by name, so a scene survives reordered config files.
-/// Lamps that are not in it play music, and an unknown look means the first one.
+/// Looks, ambiences and lamps are kept by name, so a scene survives reordered config files.
+/// Lamps that are not in it play music, and an unknown look or ambience means the first one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Scene {
     pub look: String,
+    /// Missing in scenes from before there were ambiences.
+    #[serde(default)]
+    pub ambience: String,
     pub lamps: BTreeMap<String, Setting>,
 }
 
