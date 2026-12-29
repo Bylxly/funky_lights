@@ -44,6 +44,7 @@ pub(crate) struct RawAudioConfig {
     pub(crate) smoothing_high: f32,
     pub(crate) drop_breakdown_secs: f32,
     pub(crate) drop_kick_ratio: f32,
+    pub(crate) drop_bass_fullness: f32,
     pub(crate) strobe_duration_frames: u32,
     pub(crate) flux_sensitivity: f32,
     pub(crate) flux_window_frames: u32,

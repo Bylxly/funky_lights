@@ -16,6 +16,10 @@ drop_breakdown_secs    = 16.0
 # how many times stronger than in the breakdown the kicks have to be
 # (higher = fewer false alarms, but more missed drops)
 drop_kick_ratio        = 2.5
+# which songs get a strobe at all: how much bass keeps rolling between the
+# kicks, from 0 to 1. Measured: hip-hop 0.3, eurodance 0.4, hard techno 0.7
+# (higher = only the hardest songs, 0 = every song)
+drop_bass_fullness     = 0.5
 # how long the lamps flash on every kick after a drop, in engine frames of
 # 15 ms (260 = 4 s, about 8 beats)
 strobe_duration_frames = 390

@@ -31,6 +31,10 @@ const MIN_KICK_LEVEL: f32 = 0.35;
 /// long-term peak. Otherwise it was a pause between songs, not a breakdown.
 const MIN_MUSIC_LEVEL: f32 = 0.15;
 
+/// In the new beat the mean flux has to be this many times the mean level of
+/// the mids. Quiet kicks in an intro stay far below.
+const MIN_KICK_TO_MID: f32 = 3.0;
+
 /// Half-lives of the long-term peaks. The kick and bass peaks have to outlast
 /// a breakdown of a minute.
 const BEAT_PEAK_HALF_LIFE_SECS: f32 = 60.0;
@@ -50,6 +54,8 @@ struct Candidate {
     peak_flux: f32,
     flux_sum: f32,
     bass_sum: f32,
+    bass_peak: f32,
+    mid_sum: f32,
     /// Mean flux the beat needs; None if there was no breakdown before it.
     needed_strength: Option<f32>,
 }
@@ -58,14 +64,20 @@ struct Candidate {
 /// breakdown.
 ///
 /// It fires on the second kick of the new beat, because the first one alone
-/// cannot be told from a drum fill at the end of the build-up. All levels are
-/// relative to the music itself, so the volume does not matter.
+/// cannot be told from a drum fill at the end of the build-up.
+///
+/// The beat also has to suit a strobe: in techno, schranz or trance the bass
+/// rolls on between the kicks, while in pop and hip-hop it drops to a fraction
+/// of the kick. That is the bass fullness, mean bass / peak bass of one beat.
+///
+/// All levels are relative to the music itself, so the volume does not matter.
 pub(crate) struct DropDetector {
     frames_per_sec: f32,
     /// The last `drop_breakdown_secs`, oldest first.
     history: VecDeque<Frame>,
     history_frames: usize,
     kick_ratio: f32,
+    min_bass_fullness: f32,
 
     kick_peak: f32,
     bass_level: f32,
@@ -88,6 +100,7 @@ impl DropDetector {
             history: VecDeque::with_capacity(history_frames + 1),
             history_frames,
             kick_ratio: config.get_drop_kick_ratio(),
+            min_bass_fullness: config.get_drop_bass_fullness(),
             kick_peak: 0.0,
             bass_level: 0.0,
             bass_peak: 0.0,
@@ -104,7 +117,7 @@ impl DropDetector {
         let is_loud_kick = is_kick && flux >= MIN_KICK_LEVEL * self.kick_peak;
         self.track_levels(flux, bass, mid);
 
-        let is_drop = self.is_second_kick_of_drop(flux, is_loud_kick, bass) && self.pause_left == 0;
+        let is_drop = self.is_second_kick_of_drop(flux, is_loud_kick, bass, mid) && self.pause_left == 0;
         self.pause_left = self.pause_left.saturating_sub(1);
         if is_drop {
             self.pause_left = self.frames(STRENGTH_SECS) as u32;
@@ -115,6 +128,8 @@ impl DropDetector {
                 peak_flux: flux,
                 flux_sum: flux,
                 bass_sum: bass,
+                bass_peak: bass,
+                mid_sum: mid,
                 needed_strength: self.strength_needed_after_breakdown(),
             });
         }
@@ -140,7 +155,7 @@ impl DropDetector {
     }
 
     /// Follows the current candidate until its second kick decides about it.
-    fn is_second_kick_of_drop(&mut self, flux: f32, is_loud_kick: bool, bass: f32) -> bool {
+    fn is_second_kick_of_drop(&mut self, flux: f32, is_loud_kick: bool, bass: f32, mid: f32) -> bool {
         let elapsed_secs = |frames: u32| frames as f32 / self.frames_per_sec;
         let Some(first) = &mut self.candidate else { return false };
         // strength of the beat from the first kick up to just before this frame
@@ -148,6 +163,8 @@ impl DropDetector {
         first.frames += 1;
         first.flux_sum += flux;
         first.bass_sum += bass;
+        first.bass_peak = first.bass_peak.max(bass);
+        first.mid_sum += mid;
 
         if elapsed_secs(first.frames) < MIN_BEAT_SECS {
             first.peak_flux = first.peak_flux.max(flux);
@@ -160,9 +177,12 @@ impl DropDetector {
         if !is_loud_kick || flux < SECOND_KICK_LEVEL * first.peak_flux {
             return false;
         }
-        let bass_is_back =
-            first.bass_sum / (first.frames + 1) as f32 >= MIN_BASS_LEVEL * self.bass_peak;
-        let is_drop = bass_is_back && first.needed_strength.is_some_and(|needed| strength >= needed);
+        let frames = (first.frames + 1) as f32;
+        let bass_mean = first.bass_sum / frames;
+        let bass_is_back = bass_mean >= MIN_BASS_LEVEL * self.bass_peak;
+        let suits_strobe = bass_mean >= self.min_bass_fullness * first.bass_peak
+            && strength >= MIN_KICK_TO_MID * first.mid_sum / frames;
+        let is_drop = bass_is_back && suits_strobe && first.needed_strength.is_some_and(|needed| strength >= needed);
         self.candidate = None;
         is_drop
     }
@@ -204,13 +224,18 @@ mod tests {
     use fl_config::loader::load_audio_config;
     use std::path::Path;
 
-    /// Levels of two live recordings (see `--debug-csv`), without audio.
+    /// Levels of live recordings (see `--debug-csv`), without audio.
     /// Long intro, the beat starts at 19.1 s.
     const INTRO: &str = include_str!("../tests/data/live_intro_drop.csv");
     /// A whole track. The drop comes at 129.6 s after a breakdown of 50 s, with
     /// a fill at 128.0 s. The beat also returns at 52.8 s after a 13 s break
     /// and at 193.6 s after a short one; both are no drops.
     const TRACK: &str = include_str!("../tests/data/live_trance_track.csv");
+    /// First 40 s of a schranz track: a single hit at 21.7 s, the drop at 22.7 s.
+    const SCHRANZ: &str = include_str!("../tests/data/live_schranz_start.csv");
+    /// First 60 s of a hip-hop song that should get no strobe. Quiet kicks from
+    /// 19 s on, the full beat from 35.3 s on.
+    const HIP_HOP: &str = include_str!("../tests/data/live_hiphop_start.csv");
     const FRAMES_PER_SEC: f32 = 44100.0 / 1024.0;
 
     /// Drop times in s when the recording is played from `start` on.
@@ -244,6 +269,14 @@ mod tests {
         for volume in [0.1, 1.0, 10.0] {
             assert_one_drop(&drops(INTRO, 0.0, volume), 19.0, "intro");
             assert_one_drop(&drops(TRACK, 0.0, volume), 129.5, "track");
+            assert_one_drop(&drops(SCHRANZ, 0.0, volume), 22.6, "schranz");
+        }
+    }
+
+    #[test]
+    fn hip_hop_gets_no_drop() {
+        for volume in [0.1, 1.0, 10.0] {
+            assert_eq!(drops(HIP_HOP, 0.0, volume), [], "volume {volume}");
         }
     }
 
