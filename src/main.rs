@@ -6,10 +6,10 @@ use fl_engine::Engine;
 use fl_engine::scene::{FixtureAssignment, FrequencyResponse, Scene};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::thread::sleep;
-use std::time::Duration;
+use std::thread;
 
 mod manual;
+mod portal;
 
 fn main() {
     if std::env::args().skip(1).eq(["--manual"]) {
@@ -33,6 +33,8 @@ fn main() {
 
     let dmx_controller = unsafe { DmxController::new() }.unwrap();
 
+    let labels = fixtures.iter().map(|fixture| fixture.label.clone()).collect();
+
     let fixture1_arc = Arc::new(fixtures.remove(0));
     let fixture2_arc = Arc::new(fixtures.remove(0));
     let fixture3_arc = Arc::new(fixtures.remove(0));
@@ -45,36 +47,41 @@ fn main() {
                 Arc::clone(&fixture1_arc),
                 (200, 0, 0, 0),     // Rot - Sub Bass
                 FrequencyResponse::new(1.0, 0.0, 0.0, 0.0),
-                false
+                true
             ),
             FixtureAssignment::new(
                 Arc::clone(&fixture2_arc),
-                (0, 0, 200, 0),     // Blau - Bass
+                (0, 0, 100, 0),     // Blau - Bass
                 FrequencyResponse::new(0.0, 0.3, 0.0, 0.0),
-                false
+                true
             ),
             FixtureAssignment::new(
                 Arc::clone(&fixture3_arc),
-                (0, 100, 0, 0),     // Grün - Mid
-                FrequencyResponse::new(0.0, 0.0, 0.3, 0.0),
-                false
+                //(0, 100, 0, 0),     // Grün - Mid
+                (200, 0, 0, 0),     // Rot - Sub Bass
+                FrequencyResponse::new(1.0, 0.0, 0.0, 0.0),
+                true
             ),
             FixtureAssignment::new(
                 Arc::clone(&fixture4_arc),
-                (0, 0, 0, 100),     // Weiß - High
+                (100, 0, 50, 0),     // Weiß - High
                 FrequencyResponse::new(0.0, 0.0, 0.0, 0.3),
-                false
+                true
             ),
         ],
-        false,
+        true,   // Drop-Strobe für die ganze Szene
     );
 
     let engine = Engine::new(dmx_controller, band_energies.clone(), audio_config.clone());
-    engine.set_scene(scene);
-    engine.start();
+    let handle = engine.start();
+    handle.set_scene(scene);
 
+    // The show goes on without the portal, for example when its port is taken.
+    if let Err(err) = portal::run(labels, handle) {
+        eprintln!("Portal stopped: {err}");
+    }
     loop {
-        sleep(Duration::from_millis(100))
+        thread::park()
     }
 }
 

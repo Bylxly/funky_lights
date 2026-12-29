@@ -1,8 +1,7 @@
 # 🎵 FunkyLights – Musikgesteuerte Lichtanlage in Rust
 
 > **Lies diese Datei zu Beginn jedes neuen Chats in diesem Projekt.**
-> Rolle von Claude: Planungspartner & Architekt – kein Code generieren,
-> sondern Entscheidungen durchdenken, Stolperstellen aufzeigen, Richtung geben.
+> Rolle von Claude: gemeinsam planen, danach programmiert Claude.
 
 ---
 
@@ -59,8 +58,8 @@ Ein in **Rust** geschriebenes System, das auf einem **Raspberry Pi** läuft und:
 ## Nutzer & Kontext
 
 - **Rust-Kenntnisse:** Mittelstufe (Grundlagen sitzen), Java-Background
-- **Lernziel:** Rust durch das Projekt vertiefen – selbst entwickeln
-- **Rolle von Claude:** Planung, Architektur, Hinweise auf Stolperstellen – kein Code
+- **Lernziel:** Rust wird in einem anderen Projekt vertieft, hier geht es ums Vorankommen
+- **Rolle von Claude:** Planung gemeinsam, Umsetzung durch Claude
 - **Zielgruppe:** Eigener Gebrauch (Partys, Events, Heimkino etc.)
 - **Open Source:** Mögliche Option wenn Projekt gut wird – Best Practices von Anfang an
 
@@ -105,7 +104,8 @@ funky_lights/
 ├── Cargo.toml              # Workspace-Root ([package] + [workspace])
 ├── src/
 │   ├── main.rs             # Binary: verdrahtet AudioAnalyzer + Engine + DmxController
-│   └── manual.rs           # Manueller Modus zum Ausrichten (--manual)
+│   ├── manual.rs           # Manueller Modus zum Ausrichten (--manual)
+│   └── portal.rs           # Verbindet Webportal und Engine, Port 8080
 ├── config/
 │   ├── fixtures.toml       # Fixture-Profile + Instanzen (TOML)
 │   └── audio.toml          # Audio-/FFT-/Kick-/Drop-Parameter (TOML)
@@ -125,17 +125,25 @@ funky_lights/
 │   │   ├── pipeline.rs      # Pipeline + FrameOutput (offline-fähig, für Harness)
 │   │   ├── debug_csv.rs     # Optionaler CSV-Mitschnitt der Pipeline-Stufen (Live-Audio)
 │   │   ├── fft.rs           # SpectralAnalyzer: Hann, FFT, Flux, adaptiver Threshold, Gate
+│   │   ├── drop.rs          # DropDetector: Kick + Bass kommen nach Breakdown zurück
 │   │   └── norm.rs          # Normalizer: Envelope-Follower + adaptive Peak-Norm
 │   ├── examples/
 │   │   └── record_debug.rs  # Live-Mitschnitt ohne DMX-Adapter
 │   └── tests/
 │       └── harness.rs       # Offline-Test-Harness: synthetische Kicks + Metriken
+├── fl-web/                 # Webportal (axum + WebSocket)
+│   ├── src/
+│   │   ├── lib.rs           # Server, hält alle offenen Seiten synchron
+│   │   ├── lamp.rs          # Modus, Farbe, Helligkeit je Lampe (serde, später Szenen)
+│   │   └── index.html       # Die Seite, steckt per include_str! im Programm
+│   └── tests/portal.rs      # Spricht mit dem Server wie die Seite
 └── fl-engine/              # 🔄 fast fertig
     └── src/
-        ├── lib.rs           # Engine-Render-Loop, Strobe-Handling, set_scene()
+        ├── lib.rs           # Engine-Render-Loop, Strobe-Handling
+        ├── show.rs          # Aktueller Zustand + EngineHandle (Befehle zur Laufzeit)
         ├── scene.rs         # Scene, FixtureAssignment, FrequencyResponse
         ├── mapping.rs       # apply_assignment: Bänder→DMX-Kanäle
-        ├── drop.rs          # DropDetector (Energie-History)
+        ├── drop.rs          # DropStrobe: Blitze im Takt der Kicks nach einem Drop
         └── db.rs            # (leer – Platzhalter für Szenen-Persistenz)
 ```
 
@@ -193,7 +201,7 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 - [x] **Gate + Refraktärzeit**: eine Schwellwert-Überschreitung öffnet das Gate für `KICK_OPEN_FRAMES`, damit Onset- und Sub-Phase eines Kicks zu **einem** Blitz verschmelzen; danach hält `kick_refractory_frames` das Gate zu, damit der Kick-Tail nicht nachtriggert
 - [x] **Envelope Follower** (sofortiger Attack, konfigurierbarer Release `smoothing_sub_bass`) statt symmetrischem Smoothing → scharfer Blitz pro Kick, dazwischen dunkel
 - [x] **Adaptive Peak-Normalisierung** für den Sub-Bass-Flux (abklingendes `flux_peak` mit `flux_peak_decay` + Stille-Boden `FLUX_PEAK_FLOOR`) → Kick-Helligkeit unabhängig von der Musiklautstärke. *(Hinweis: ersetzt die zwischenzeitlich verworfene „feste Divisor-Skalierung" – das adaptive Maximum-Tracking für Sub-Bass ist also wieder da, nur auf dem Flux statt der Amplitude)*
-- [x] bass/mid/high bleiben bei Amplitude + Maximum-Tracking (Decay 0.995 / 0.997). Mid/High nutzen denselben Envelope Follower wie der Sub-Bass (Release `smoothing_mid` / `smoothing_high`), damit Claps und Hi-Hats sichtbar blitzen. Pegel unter der Stille-Schwelle (`*_SILENCE` in `norm.rs`) bleiben dunkel, damit Rauschen in Pausen nicht hochnormalisiert wird. Folge: Die Drop-Erkennung mittelt alle vier Bänder und löst dadurch öfter aus, `drop_threshold` / `drop_factor` vor dem Einschalten von `drop_strobe` neu einstellen
+- [x] bass/mid/high bleiben bei Amplitude + Maximum-Tracking (Decay 0.995 / 0.997). Mid/High nutzen denselben Envelope Follower wie der Sub-Bass (Release `smoothing_mid` / `smoothing_high`), damit Claps und Hi-Hats sichtbar blitzen. Pegel unter der Stille-Schwelle (`*_SILENCE` in `norm.rs`) bleiben dunkel, damit Rauschen in Pausen nicht hochnormalisiert wird.
 - [x] **Offline-Pipeline** (`pipeline.rs`, `FrameOutput` mit allen Zwischenstufen) + **Test-Harness** (`fl-audio/tests/harness.rs`): synthetische Kick-Szenarien mit Ground-Truth, CSV-Export nach `target/harness/*.csv`, Metriken (Erkennungsrate, False-Positives/min, Kontrast, Timing, Flash-Breite). Plot-Script `tools/plot_harness.py`
 - [x] Finales Tuning autonom mit **Claude Fable 5** über die Harness-Metriken → deutlich besser als vorher
 - [x] Alle Kick-Parameter liegen in `config/audio.toml` (`flux_sensitivity`, `flux_window_frames`, `flux_peak_decay`, `flux_threshold_floor`, `kick_refractory_frames`, `fft_window_frames`)
@@ -205,23 +213,26 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 - [x] `fl-engine` Crate angelegt (scene.rs, drop.rs, mapping.rs, lib.rs)
 - [x] Fixture-Assignment: feste Farbe + Frequenz-Response (gewichtete Summe)
 - [x] Dimmer-Berechnung: `weighted_value()` auf `FrequencyResponse`
-- [x] Drop-Detection: Energie-History, Schwellwert, prozentualer Abfall
-- [x] Drop-Strobe: X Frames Strobe pro Fixture (`strobe_duration_frames`), Reset danach
+- [x] Drop-Detection (`fl-audio/src/drop.rs`): löst aus, wenn der Beat nach mindestens `drop_breakdown_secs` Breakdown in voller Stärke zurückkommt, nicht mehr beim Energie-Abfall. Bestätigt wird auf dem zweiten Kick, weil sich der erste nicht von einem Fill am Ende des Aufbaus unterscheiden lässt. Arbeitet pro Audio-Frame auf den rohen Pegeln und vergleicht nur Verhältnisse, ist also unabhängig von Lautstärke und Band-Normalisierung. Parameter `drop_*` in `config/audio.toml`, Regressionstests mit den Pegeln von Live-Aufnahmen (`fl-audio/tests/data/live_*.csv`)
+- [x] Drop-Strobe: nach einem Drop blitzen die Lampen `strobe_duration_frames` lang bei jedem Kick weiß, dazwischen sind sie dunkel. Der eingebaute Strobe der Lampen (Kanal +7) bleibt aus, weil er dem Takt nicht folgen kann. Kommt etwa 1 s lang kein Kick, endet der Strobe vorzeitig. Das Szenen-Flag `drop_strobe` ist der Hauptschalter, das Flag der Zuweisung wählt die Lampe. Die Engine erkennt neue Drops am Zähler in `BandEnergies`
 - [x] Engine-Loop: **15ms Takt** (~66 fps), `thread::spawn`
-- [x] Szenen zur Laufzeit wechselbar (`set_scene()`)
+- [x] Szenen zur Laufzeit wechselbar (`EngineHandle::set_scene()`)
 - [x] Default-Szene als Startzustand
-- [x] Manueller Modus zum Ausrichten (`src/manual.rs`): `cargo run -- --manual` stellt die Lampen fest auf Weiß, Bedienung per Tastatur. Läuft ohne Audio und ohne Engine; statische Szenen übers Webportal brauchen weiterhin den Command-Channel aus Phase 4
+- [x] Manueller Modus zum Ausrichten (`src/manual.rs`): `cargo run -- --manual` stellt die Lampen fest auf Weiß, Bedienung per Tastatur. Läuft ohne Audio und ohne Engine; statisches Licht im laufenden Betrieb stellt das Webportal
 - [x] Grundfunktion getestet – Lampe reagiert auf Musik ✅ (aktuell nur 1 Fixture aktiv, Rest in `main.rs` auskommentiert)
 - [x] Profil-Rotation: Rollen (Farbe + Response) wandern per `rotation_period_secs` über die Fixtures. Offset-Index `(i + rotation_offset) % n`, Takt über `Instant`/`elapsed()` als Engine-State, Guard bei Periode ≤ 0. `apply_assignment` nimmt Fixture/Farbe/Response getrennt, damit Adresse (Slot `i`) und Rolle (Slot `i+offset`) gemischt werden können. Sanity-Check: `offset == 0` = identisches Verhalten wie ohne Rotation
+- [x] Drop-Strobe nur bei passenden Liedern: Der Bass muss zwischen den Kicks weiterrollen (`drop_bass_fullness`, mittlerer / höchster Bass innerhalb eines Schlags). Gemessen an Live-Aufnahmen: Hip-Hop etwa 0,3, Eurodance 0,4, Tekk/Schranz/Trance 0,5 bis 0,75
+- [ ] **TODO (du):** Drop-Erkennung mit Liedern gegenprüfen, die nicht zum Einstellen benutzt wurden (die sieben Aufnahmen bis 29.12. sind alle verbraucht): 2–3 harte Songs mit notierter Drop-Zeit und 2–3, bei denen kein Strobe kommen soll. Aufnehmen mit `cargo run -- --debug-csv name.csv`
 - [ ] Szenen-Loader: TOML für Factory-Szenen (kommt nach Webserver)
 - [ ] `db.rs` ist als `mod` eingebunden, aber leer – Persistenz-Platzhalter noch auszufüllen
 
 ### Phase 4 – Web-App & API
-- [ ] `axum`-Server, WebSocket für Live-Updates
-- [ ] REST-API: Szenen CRUD, Modus wechseln, Override
-- [ ] Responsive Frontend
+- [x] `axum`-Server, WebSocket für Live-Updates (`cargo run`, dann `http://<IP>:8080`, ohne Passwort)
+- [x] Je Lampe Musik / Statisch / Aus, Farbe und Helligkeit. Die Rolle einer statischen Lampe fehlt der Musik, bis die Rotation sie weitergibt
+- [x] Responsive Frontend
+- [ ] Szenen speichern und laden (`Setting` in `fl-web` ist dafür schon serialisierbar)
 - [ ] Live-FFT-Visualisierung (optional)
-- [ ] **Live-Szenenwechsel + Rotations-Reset**: aktuell konsumiert `start(self)` die Engine, `set_scene(&self)` ist danach nicht mehr aufrufbar; Rotations-State (`rotation_offset`, `last_rotation`) liegt als einfache Felder im Render-Thread und lässt sich von außen nicht zurücksetzen. Braucht neuen Handshake (z. B. Command-Channel statt `set_scene(&self)`)
+- [x] **Live-Szenenwechsel + Rotations-Reset**: `Engine::start()` liefert ein `EngineHandle`, dessen Befehle der Render-Loop über einen Channel abholt. Eine neue Szene startet die Rotation neu
 
 ### Phase 5 – Audio-Quellen
 - [ ] `librespot` als Kindprozess (Spotify Connect)
@@ -240,6 +251,7 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 
 | Entscheidung | Gewählt | Begründung |
 |---|---|---|
+| Portal-Protokoll | Nur WebSocket, kein REST | Seite schickt je Änderung eine Lampe, Server schickt immer den ganzen Zustand; dadurch bleiben mehrere Handys synchron |
 | Fixture→DMX Übersetzung | In `fl-engine`, nicht `fl-dmx` | `fl-dmx` bleibt low-level, keine Abhängigkeit zu `fl-config`, keine zirkulären Deps |
 
 ---
@@ -249,8 +261,8 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 | Thema | Entscheidung | Status |
 |---|---|---|
 | Szenen-Persistenz | TOML für Factory-Szenen + SQLite für User-Szenen | ✅ entschieden |
-| Drop-Detection Parameter | X Frames Hochphase + Y% Abfall – konfigurierbar in `audio.toml` | ✅ entschieden |
+| Drop-Detection Parameter | Dauer des Breakdowns + wie viel stärker die Kicks zurückkommen – konfigurierbar in `audio.toml` | ✅ entschieden |
 
 ---
 
-*Letzte Aktualisierung: 2026-07-07 (Code-Abgleich + Profil-Rotation in fl-engine umgesetzt)*
+*Letzte Aktualisierung: 2026-12-29 (Webportal mit Schalter je Lampe)*

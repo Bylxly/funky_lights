@@ -47,6 +47,7 @@ pub struct FixtureAssignment {
     fixture: Arc<Fixture>,
     color: (u8, u8, u8, u8),
     response: FrequencyResponse,
+    /// This lamp takes part in the drop strobe.
     drop_strobe: bool
 }
 
@@ -82,6 +83,7 @@ pub struct Scene {
     name: String,
     assignments: Vec<FixtureAssignment>,
     rotation_period_secs: f32,
+    /// Master switch for the drop strobe in this scene.
     drop_strobe: bool
 }
 

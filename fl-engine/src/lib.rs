@@ -1,8 +1,9 @@
-use crate::drop::DropDetector;
-use crate::mapping::apply_assignment;
-use crate::scene::Scene;
+use crate::drop::{DropStrobe, StrobeState};
+use crate::mapping::{apply_assignment, apply_flash, apply_static};
+use crate::show::{Command, Show};
 use fl_config::{AudioConfig, BandEnergies};
 use fl_dmx::DmxController;
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::thread::sleep;
@@ -12,16 +13,15 @@ pub mod scene;
 mod drop;
 mod mapping;
 mod db;
+mod show;
+
+pub use show::{EngineHandle, StaticLight};
 
 pub struct Engine {
     controller:  DmxController,
     bands: Arc<Mutex<BandEnergies>>,
-    scene: Arc<Mutex<Scene>>,
-    drop_detector: DropDetector,
-    strobe_frames_remaining: u32,
-    strobe_duration_frames: u32,
-    rotation_offset: usize,
-    last_rotation: Instant,
+    show: Show,
+    drop_strobe: DropStrobe,
 }
 
 impl Engine {
@@ -29,64 +29,45 @@ impl Engine {
         Self {
             controller,
             bands,
-            scene: Arc::new(Mutex::new(Scene::default())),
-            drop_detector: DropDetector::new(&config),
-            strobe_frames_remaining: 0,
-            strobe_duration_frames: config.get_strobe_duration_frames(),
-            rotation_offset: 0,
-            last_rotation: Instant::now(),
+            show: Show::new(),
+            drop_strobe: DropStrobe::new(config.get_strobe_duration_frames()),
         }
     }
 
-    pub fn start(self) {
+    /// Starts sending and rendering in the background. The handle changes the
+    /// show from then on; dropping it leaves the engine running.
+    pub fn start(self) -> EngineHandle {
+        let (sender, commands) = mpsc::channel();
         self.controller.start_send();
         thread::spawn(move || {
-            self.run()
+            self.run(commands)
         });
+        EngineHandle::new(sender)
     }
 
-    pub fn run(mut self) {
+    fn run(mut self, commands: Receiver<Command>) {
         loop {
+            let now = Instant::now();
+            for command in commands.try_iter() {
+                self.show.apply(command, now);
+            }
+            self.show.rotate(now);
+
             let bands = self.bands.lock().unwrap().clone();
 
-            // Rotation
-            let period_secs = self.scene.lock().unwrap().get_rotation_period_secs();
-            if period_secs > 0.0 {
-                let period = Duration::from_secs_f32(period_secs);
-                if self.last_rotation.elapsed() >= period {
-                    self.rotation_offset += 1;
-                    self.last_rotation = Instant::now();
-                }
-            }
+            let strobe = self.drop_strobe.update(bands.get_drop_count(), bands.get_sub_bass());
+            let strobe_is_on = strobe != StrobeState::Off && self.show.has_drop_strobe();
 
-            // Drop detection
-            let drop = self.drop_detector.update(&bands);
-
-            for assignment in self.scene.lock().unwrap().get_assignments() {
-                if drop && assignment.get_drop_strobe() {
-                    self.strobe_frames_remaining = self.strobe_duration_frames
-                }
-            }
-
-            if self.strobe_frames_remaining > 0 {
-                for assignment in self.scene.lock().unwrap().get_assignments().iter() {
-                    self.controller.set_channel((assignment.get_fixture().get_start_address() + 7) as usize, 255);
-                }
-                self.strobe_frames_remaining -= 1;
-                if self.strobe_frames_remaining == 0 {
-                    for assignment in self.scene.lock().unwrap().get_assignments().iter() {
-                        self.controller.set_channel((assignment.get_fixture().get_start_address() + 7) as usize, 0);
-                    }
-                }
-            } else {
-                let scene = self.scene.lock().unwrap();
-                let assignments = scene.get_assignments();
-                let n = assignments.len();
-                for i in 0..n {
-                    let lamp = &assignments[i];
-                    let role = &assignments[(i + self.rotation_offset) % n];
+            for (i, lamp) in self.show.lamps().iter().enumerate() {
+                let fixture = lamp.get_fixture();
+                if let Some(light) = self.show.static_light(i) {
+                    apply_static(fixture, light, &mut self.controller);
+                } else if strobe_is_on && lamp.get_drop_strobe() {
+                    apply_flash(fixture, strobe == StrobeState::Flash, &mut self.controller);
+                } else {
+                    let role = self.show.role(i);
                     apply_assignment(
-                        lamp.get_fixture(),
+                        fixture,
                         role.get_color(),
                         role.get_response(),
                         &bands,
@@ -96,9 +77,5 @@ impl Engine {
             }
             sleep(Duration::from_millis(15))
         }
-    }
-
-    pub fn set_scene(&self, scene: Scene) {
-        *self.scene.lock().unwrap() = scene;
     }
 }

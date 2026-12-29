@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 mod debug_csv;
+mod drop;
 mod fft;
 mod norm;
 mod pipeline;
@@ -89,7 +90,13 @@ impl AudioAnalyzer {
             while mono.len() - pending >= buffer_size {
                 let frame = pipeline.process_frame(&mono[pending..pending + buffer_size]);
                 pending += buffer_size;
-                band_energies.lock().unwrap().update(frame.sub_bass, frame.bass, frame.mid, frame.high);
+                {
+                    let mut band_energies = band_energies.lock().unwrap();
+                    band_energies.update(frame.sub_bass, frame.bass, frame.mid, frame.high);
+                    if frame.is_drop {
+                        band_energies.count_drop();
+                    }
+                }
                 if let Some(debug_csv) = &mut debug_csv {
                     debug_csv.record(&frame);
                 }

@@ -31,7 +31,7 @@ impl DebugCsv {
         writeln!(
             out,
             "frame,time_s,raw_flux,threshold,after_threshold,normalized,final,\
-             raw_bass,raw_mid,raw_high,bass,mid,high"
+             raw_bass,raw_mid,raw_high,bass,mid,high,drop"
         )?;
         out.flush()?;
 
@@ -71,7 +71,7 @@ fn write_rows(
     while let Ok((number, frame)) = receiver.recv() {
         writeln!(
             out,
-            "{},{:.4},{},{},{},{},{},{},{},{},{},{},{}",
+            "{},{:.4},{},{},{},{},{},{},{},{},{},{},{},{}",
             number,
             number as f64 * frame_seconds,
             frame.raw_flux,
@@ -85,6 +85,7 @@ fn write_rows(
             frame.bass,
             frame.mid,
             frame.high,
+            u8::from(frame.is_drop),
         )?;
         // The program usually ends with Ctrl+C, so nothing may stay buffered.
         out.flush()?;
@@ -116,6 +117,7 @@ mod tests {
             raw_bass: 6.0,
             raw_mid: 7.0,
             raw_high: 8.0,
+            is_drop: raw_flux == 5.0,
         }
     }
 
@@ -132,9 +134,9 @@ mod tests {
         assert_eq!(
             content,
             "frame,time_s,raw_flux,threshold,after_threshold,normalized,final,\
-             raw_bass,raw_mid,raw_high,bass,mid,high\n\
-             0,0.0000,4,2,3,0.75,0.5,6,7,8,0.1,0.2,0.3\n\
-             1,0.5000,5,2,3,0.75,0.5,6,7,8,0.1,0.2,0.3\n"
+             raw_bass,raw_mid,raw_high,bass,mid,high,drop\n\
+             0,0.0000,4,2,3,0.75,0.5,6,7,8,0.1,0.2,0.3,0\n\
+             1,0.5000,5,2,3,0.75,0.5,6,7,8,0.1,0.2,0.3,1\n"
         );
     }
 
