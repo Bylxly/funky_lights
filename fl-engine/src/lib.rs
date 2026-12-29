@@ -1,5 +1,5 @@
-use crate::drop::DropDetector;
-use crate::mapping::{apply_assignment, apply_static};
+use crate::drop::{DropStrobe, StrobeState};
+use crate::mapping::{apply_assignment, apply_flash, apply_static};
 use crate::show::{Command, Show};
 use fl_config::{AudioConfig, BandEnergies};
 use fl_dmx::DmxController;
@@ -21,9 +21,7 @@ pub struct Engine {
     controller:  DmxController,
     bands: Arc<Mutex<BandEnergies>>,
     show: Show,
-    drop_detector: DropDetector,
-    strobe_frames_remaining: u32,
-    strobe_duration_frames: u32,
+    drop_strobe: DropStrobe,
 }
 
 impl Engine {
@@ -32,9 +30,7 @@ impl Engine {
             controller,
             bands,
             show: Show::new(),
-            drop_detector: DropDetector::new(&config),
-            strobe_frames_remaining: 0,
-            strobe_duration_frames: config.get_strobe_duration_frames(),
+            drop_strobe: DropStrobe::new(config.get_strobe_duration_frames()),
         }
     }
 
@@ -59,20 +55,16 @@ impl Engine {
 
             let bands = self.bands.lock().unwrap().clone();
 
-            // Drop detection
-            let drop = self.drop_detector.update(&bands);
-            if drop && self.show.music_lamps().any(|lamp| lamp.get_drop_strobe()) {
-                self.strobe_frames_remaining = self.strobe_duration_frames
-            }
+            let strobe = self.drop_strobe.update(bands.get_drop_count(), bands.get_sub_bass());
+            let strobe_is_on = strobe != StrobeState::Off && self.show.has_drop_strobe();
 
             for (i, lamp) in self.show.lamps().iter().enumerate() {
                 let fixture = lamp.get_fixture();
                 if let Some(light) = self.show.static_light(i) {
                     apply_static(fixture, light, &mut self.controller);
-                } else if self.strobe_frames_remaining > 0 {
-                    self.controller.set_channel((fixture.get_start_address() + 7) as usize, 255);
+                } else if strobe_is_on && lamp.get_drop_strobe() {
+                    apply_flash(fixture, strobe == StrobeState::Flash, &mut self.controller);
                 } else {
-                    // also turns the strobe channel off again
                     let role = self.show.role(i);
                     apply_assignment(
                         fixture,
@@ -83,7 +75,6 @@ impl Engine {
                     )
                 }
             }
-            self.strobe_frames_remaining = self.strobe_frames_remaining.saturating_sub(1);
             sleep(Duration::from_millis(15))
         }
     }

@@ -103,8 +103,13 @@ impl Show {
         self.scene.get_assignments()
     }
 
+    /// Whether the scene flashes after a drop at all.
+    pub(crate) fn has_drop_strobe(&self) -> bool {
+        self.scene.get_drop_strobe()
+    }
+
     /// The lamps that currently follow the music.
-    pub(crate) fn music_lamps(&self) -> impl Iterator<Item = &FixtureAssignment> {
+    fn music_lamps(&self) -> impl Iterator<Item = &FixtureAssignment> {
         self.lamps()
             .iter()
             .enumerate()
