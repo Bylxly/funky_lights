@@ -1,8 +1,7 @@
 # 🎵 FunkyLights – Musikgesteuerte Lichtanlage in Rust
 
 > **Lies diese Datei zu Beginn jedes neuen Chats in diesem Projekt.**
-> Rolle von Claude: Planungspartner & Architekt – kein Code generieren,
-> sondern Entscheidungen durchdenken, Stolperstellen aufzeigen, Richtung geben.
+> Rolle von Claude: gemeinsam planen, danach programmiert Claude.
 
 ---
 
@@ -59,8 +58,8 @@ Ein in **Rust** geschriebenes System, das auf einem **Raspberry Pi** läuft und:
 ## Nutzer & Kontext
 
 - **Rust-Kenntnisse:** Mittelstufe (Grundlagen sitzen), Java-Background
-- **Lernziel:** Rust durch das Projekt vertiefen – selbst entwickeln
-- **Rolle von Claude:** Planung, Architektur, Hinweise auf Stolperstellen – kein Code
+- **Lernziel:** Rust wird in einem anderen Projekt vertieft, hier geht es ums Vorankommen
+- **Rolle von Claude:** Planung gemeinsam, Umsetzung durch Claude
 - **Zielgruppe:** Eigener Gebrauch (Partys, Events, Heimkino etc.)
 - **Open Source:** Mögliche Option wenn Projekt gut wird – Best Practices von Anfang an
 
@@ -105,7 +104,8 @@ funky_lights/
 ├── Cargo.toml              # Workspace-Root ([package] + [workspace])
 ├── src/
 │   ├── main.rs             # Binary: verdrahtet AudioAnalyzer + Engine + DmxController
-│   └── manual.rs           # Manueller Modus zum Ausrichten (--manual)
+│   ├── manual.rs           # Manueller Modus zum Ausrichten (--manual)
+│   └── portal.rs           # Verbindet Webportal und Engine, Port 8080
 ├── config/
 │   ├── fixtures.toml       # Fixture-Profile + Instanzen (TOML)
 │   └── audio.toml          # Audio-/FFT-/Kick-/Drop-Parameter (TOML)
@@ -130,9 +130,16 @@ funky_lights/
 │   │   └── record_debug.rs  # Live-Mitschnitt ohne DMX-Adapter
 │   └── tests/
 │       └── harness.rs       # Offline-Test-Harness: synthetische Kicks + Metriken
+├── fl-web/                 # Webportal (axum + WebSocket)
+│   ├── src/
+│   │   ├── lib.rs           # Server, hält alle offenen Seiten synchron
+│   │   ├── lamp.rs          # Modus, Farbe, Helligkeit je Lampe (serde, später Szenen)
+│   │   └── index.html       # Die Seite, steckt per include_str! im Programm
+│   └── tests/portal.rs      # Spricht mit dem Server wie die Seite
 └── fl-engine/              # 🔄 fast fertig
     └── src/
-        ├── lib.rs           # Engine-Render-Loop, Strobe-Handling, set_scene()
+        ├── lib.rs           # Engine-Render-Loop, Strobe-Handling
+        ├── show.rs          # Aktueller Zustand + EngineHandle (Befehle zur Laufzeit)
         ├── scene.rs         # Scene, FixtureAssignment, FrequencyResponse
         ├── mapping.rs       # apply_assignment: Bänder→DMX-Kanäle
         ├── drop.rs          # DropDetector (Energie-History)
@@ -208,20 +215,21 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 - [x] Drop-Detection: Energie-History, Schwellwert, prozentualer Abfall
 - [x] Drop-Strobe: X Frames Strobe pro Fixture (`strobe_duration_frames`), Reset danach
 - [x] Engine-Loop: **15ms Takt** (~66 fps), `thread::spawn`
-- [x] Szenen zur Laufzeit wechselbar (`set_scene()`)
+- [x] Szenen zur Laufzeit wechselbar (`EngineHandle::set_scene()`)
 - [x] Default-Szene als Startzustand
-- [x] Manueller Modus zum Ausrichten (`src/manual.rs`): `cargo run -- --manual` stellt die Lampen fest auf Weiß, Bedienung per Tastatur. Läuft ohne Audio und ohne Engine; statische Szenen übers Webportal brauchen weiterhin den Command-Channel aus Phase 4
+- [x] Manueller Modus zum Ausrichten (`src/manual.rs`): `cargo run -- --manual` stellt die Lampen fest auf Weiß, Bedienung per Tastatur. Läuft ohne Audio und ohne Engine; statisches Licht im laufenden Betrieb stellt das Webportal
 - [x] Grundfunktion getestet – Lampe reagiert auf Musik ✅ (aktuell nur 1 Fixture aktiv, Rest in `main.rs` auskommentiert)
 - [x] Profil-Rotation: Rollen (Farbe + Response) wandern per `rotation_period_secs` über die Fixtures. Offset-Index `(i + rotation_offset) % n`, Takt über `Instant`/`elapsed()` als Engine-State, Guard bei Periode ≤ 0. `apply_assignment` nimmt Fixture/Farbe/Response getrennt, damit Adresse (Slot `i`) und Rolle (Slot `i+offset`) gemischt werden können. Sanity-Check: `offset == 0` = identisches Verhalten wie ohne Rotation
 - [ ] Szenen-Loader: TOML für Factory-Szenen (kommt nach Webserver)
 - [ ] `db.rs` ist als `mod` eingebunden, aber leer – Persistenz-Platzhalter noch auszufüllen
 
 ### Phase 4 – Web-App & API
-- [ ] `axum`-Server, WebSocket für Live-Updates
-- [ ] REST-API: Szenen CRUD, Modus wechseln, Override
-- [ ] Responsive Frontend
+- [x] `axum`-Server, WebSocket für Live-Updates (`cargo run`, dann `http://<IP>:8080`, ohne Passwort)
+- [x] Je Lampe Musik / Statisch / Aus, Farbe und Helligkeit. Die Rolle einer statischen Lampe fehlt der Musik, bis die Rotation sie weitergibt
+- [x] Responsive Frontend
+- [ ] Szenen speichern und laden (`Setting` in `fl-web` ist dafür schon serialisierbar)
 - [ ] Live-FFT-Visualisierung (optional)
-- [ ] **Live-Szenenwechsel + Rotations-Reset**: aktuell konsumiert `start(self)` die Engine, `set_scene(&self)` ist danach nicht mehr aufrufbar; Rotations-State (`rotation_offset`, `last_rotation`) liegt als einfache Felder im Render-Thread und lässt sich von außen nicht zurücksetzen. Braucht neuen Handshake (z. B. Command-Channel statt `set_scene(&self)`)
+- [x] **Live-Szenenwechsel + Rotations-Reset**: `Engine::start()` liefert ein `EngineHandle`, dessen Befehle der Render-Loop über einen Channel abholt. Eine neue Szene startet die Rotation neu
 
 ### Phase 5 – Audio-Quellen
 - [ ] `librespot` als Kindprozess (Spotify Connect)
@@ -240,6 +248,7 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 
 | Entscheidung | Gewählt | Begründung |
 |---|---|---|
+| Portal-Protokoll | Nur WebSocket, kein REST | Seite schickt je Änderung eine Lampe, Server schickt immer den ganzen Zustand; dadurch bleiben mehrere Handys synchron |
 | Fixture→DMX Übersetzung | In `fl-engine`, nicht `fl-dmx` | `fl-dmx` bleibt low-level, keine Abhängigkeit zu `fl-config`, keine zirkulären Deps |
 
 ---
@@ -253,4 +262,4 @@ Reine FFT-Amplitude reichte für knackige Kick-Reaktion nicht aus. Umbau der Sub
 
 ---
 
-*Letzte Aktualisierung: 2026-07-07 (Code-Abgleich + Profil-Rotation in fl-engine umgesetzt)*
+*Letzte Aktualisierung: 2026-12-29 (Webportal mit Schalter je Lampe)*

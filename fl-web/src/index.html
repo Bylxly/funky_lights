@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131216">
+<title>FunkyLights</title>
+<style>
+:root {
+  color-scheme: dark;
+  --floor: #131216; --case: #211f26; --groove: #16151a; --edge: #3a3742;
+  --text: #f1eef5; --quiet: #a7a1b2; --alert: #ffb35c;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; max-width: 34rem;
+  padding: max(1rem, env(safe-area-inset-top)) 1rem calc(1.5rem + env(safe-area-inset-bottom));
+  background: var(--floor); color: var(--text);
+  font: 1rem/1.4 system-ui, sans-serif; -webkit-tap-highlight-color: transparent;
+}
+h1, h2 { margin: 0; font-size: 1.05rem; font-weight: 600; }
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+.case { background: var(--case); border-radius: 1rem; padding: .9rem; margin-top: .75rem; }
+.all { background: none; padding: 0; margin: 0 0 1.25rem; }
+.head { display: flex; align-items: center; gap: .75rem; margin-bottom: .75rem; }
+
+/* The lens shows what the lamp is doing. */
+.lens { flex: none; width: 2.25rem; height: 2.25rem; border-radius: 50%; border: 3px solid var(--groove); background: var(--groove); }
+.static .lens { background: var(--light); box-shadow: 0 0 1.4rem var(--light); }
+.music .lens { background: conic-gradient(#e5484d, #e5b648, #4cc38a, #4a8fe7, #a35ce0, #e5484d); }
+
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: .25rem; padding: .25rem; background: var(--groove); border-radius: .75rem; }
+.modes button { min-height: 2.75rem; border: 0; border-radius: .55rem; background: none; color: var(--quiet); }
+.modes button[aria-pressed=true] { background: var(--text); color: var(--floor); font-weight: 600; }
+
+.light { margin-top: .9rem; }
+.lamp:not(.static) .light { display: none; }
+.colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr)); gap: .5rem; }
+.colors button, .colors input { width: 100%; height: 2.75rem; padding: 0; border: 1px solid var(--edge); border-radius: .55rem; background: var(--swatch); }
+.colors button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--case), 0 0 0 4px var(--text); }
+.colors .pick { grid-column: span 2; position: relative; }
+.colors .pick span { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: .9rem; background: var(--groove); border: 1px solid var(--edge); border-radius: .55rem; }
+.pick:focus-within { outline: 2px solid var(--text); outline-offset: 2px; border-radius: .55rem; }
+.bright { display: grid; grid-template-columns: 1fr auto; margin-top: .9rem; color: var(--quiet); font-size: .9rem; }
+.bright output { font-variant-numeric: tabular-nums; }
+.bright input { grid-column: 1 / -1; width: 100%; height: 2.5rem; margin: 0; accent-color: var(--text); }
+.copy { width: 100%; min-height: 2.75rem; margin-top: .4rem; border: 1px solid var(--edge); border-radius: .55rem; background: none; }
+
+#offline { margin: 0 0 1rem; padding: .7rem .9rem; border-radius: .75rem; background: var(--alert); color: #241500; }
+body.offline main { opacity: .4; pointer-events: none; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<p id="offline" role="status" hidden>Keine Verbindung zur Lichtanlage. Neuer Versuch läuft.</p>
+<main>
+  <section class="case all">
+    <div class="head"><h1>Alle Lampen</h1></div>
+    <div class="modes" id="all-modes"></div>
+  </section>
+  <div id="lamps"></div>
+</main>
+
+<template id="lamp">
+  <section class="case lamp">
+    <div class="head"><span class="lens"></span><h2></h2></div>
+    <div class="modes"></div>
+    <div class="light">
+      <div class="colors">
+        <label class="pick"><input type="color" aria-label="Eigene Farbe"><span>Andere</span></label>
+      </div>
+      <label class="bright">Helligkeit <output></output><input type="range" min="0" max="255"></label>
+      <button class="copy" type="button">Für alle Lampen übernehmen</button>
+    </div>
+  </section>
+</template>
+
+<script>
+const MODES = { music: "Musik", static: "Statisch", off: "Aus" };
+const COLORS = {
+  Weiß: "#ffffff", Warmweiß: "#ffb46b", Rot: "#ff0000", Orange: "#ff6000", Gelb: "#ffc800",
+  Grün: "#00ff00", Türkis: "#00ffc0", Blau: "#0000ff", Lila: "#8000ff", Pink: "#ff0080",
+};
+/** After a touch, wait this long before showing what other phones did to that lamp. */
+const SETTLE_MS = 400;
+
+let socket;
+let lamps = [];          // as shown here
+const cards = [];        // one per lamp: { root, show }
+const unsent = new Set();
+const touched = [];      // time of the last own change per lamp
+
+const toHex = (color) => "#" + color.map((part) => part.toString(16).padStart(2, "0")).join("");
+const toRgb = (hex) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
+
+function connect() {
+  const own = socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  own.onmessage = (event) => {
+    setOffline(false);
+    receive(JSON.parse(event.data));
+  };
+  own.onclose = () => {
+    if (own !== socket) return;
+    setOffline(true);
+    setTimeout(connect, 1000);
+  };
+}
+
+function setOffline(offline) {
+  document.getElementById("offline").hidden = !offline;
+  document.body.classList.toggle("offline", offline);
+  if (offline) {
+    unsent.clear();
+    touched.length = 0;
+  }
+}
+
+/** Skips lamps being changed right now, or old echoes would pull the slider back. */
+function receive(state) {
+  if (cards.length !== state.length) build(state);
+  state.forEach((lamp, index) => {
+    const wait = (touched[index] ?? -Infinity) + SETTLE_MS - performance.now();
+    if (wait <= 0) lamps[index] = lamp;
+  });
+  clearTimeout(receive.later);
+  if (state.some((lamp, index) => lamps[index] !== lamp)) {
+    receive.later = setTimeout(() => receive(state), SETTLE_MS);
+  }
+  render();
+}
+
+function change(index, setting) {
+  lamps[index] = { ...lamps[index], ...setting };
+  touched[index] = performance.now();
+  if (unsent.size === 0) requestAnimationFrame(flush);
+  unsent.add(index);
+  render();
+}
+
+/** At most one message per lamp and frame, however fast the slider moves. */
+function flush() {
+  for (const index of unsent) {
+    const { mode, color, brightness } = lamps[index];
+    if (socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ lamp: index, mode, color, brightness }));
+    }
+  }
+  unsent.clear();
+}
+
+const changeAll = (setting) => lamps.forEach((_, index) => change(index, setting));
+
+function addModes(root, choose) {
+  for (const [mode, label] of Object.entries(MODES)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.dataset.mode = mode;
+    button.addEventListener("click", () => choose(mode));
+    root.append(button);
+  }
+  return (current) => root.querySelectorAll("button").forEach((button) =>
+    button.setAttribute("aria-pressed", button.dataset.mode === current));
+}
+
+function build(state) {
+  lamps = [...state];
+  cards.length = 0;
+  touched.length = 0;
+  document.getElementById("lamps").replaceChildren(...state.map((lamp, index) => {
+    const root = document.getElementById("lamp").content.firstElementChild.cloneNode(true);
+    const find = (selector) => root.querySelector(selector);
+    const picker = find("input[type=color]"), slider = find("input[type=range]");
+
+    find("h2").textContent = lamp.label;
+    const showMode = addModes(find(".modes"), (mode) => change(index, { mode }));
+    const swatches = Object.entries(COLORS).map(([name, hex]) => {
+      const swatch = document.createElement("button");
+      swatch.type = "button";
+      swatch.title = name;
+      swatch.setAttribute("aria-label", name);
+      swatch.style.setProperty("--swatch", hex);
+      swatch.addEventListener("click", () => change(index, { color: toRgb(hex) }));
+      return [swatch, hex];
+    });
+    find(".colors").prepend(...swatches.map(([swatch]) => swatch));
+    picker.addEventListener("input", () => change(index, { color: toRgb(picker.value) }));
+    slider.addEventListener("input", () => change(index, { brightness: Number(slider.value) }));
+    find(".copy").addEventListener("click", () => {
+      const { mode, color, brightness } = lamps[index];
+      changeAll({ mode, color, brightness });
+    });
+
+    cards.push(({ mode, color, brightness }) => {
+      const hex = toHex(color);
+      root.className = `case lamp ${mode}`;
+      root.style.setProperty("--light", `rgb(${color.join(" ")} / ${brightness / 255})`);
+      showMode(mode);
+      swatches.forEach(([swatch, own]) => swatch.setAttribute("aria-pressed", own === hex));
+      if (picker.value !== hex) picker.value = hex;
+      slider.value = brightness;
+      find("output").textContent = `${Math.round(brightness / 2.55)} %`;
+    });
+    return root;
+  }));
+}
+
+function render() {
+  lamps.forEach((lamp, index) => cards[index](lamp));
+  const modes = new Set(lamps.map((lamp) => lamp.mode));
+  showAllModes(modes.size === 1 ? [...modes][0] : null);
+}
+
+const showAllModes = addModes(document.getElementById("all-modes"), (mode) => changeAll({ mode }));
+connect();
+</script>
+</body>
+</html>

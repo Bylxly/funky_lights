@@ -6,10 +6,10 @@ use fl_engine::Engine;
 use fl_engine::scene::{FixtureAssignment, FrequencyResponse, Scene};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::thread::sleep;
-use std::time::Duration;
+use std::thread;
 
 mod manual;
+mod portal;
 
 fn main() {
     if std::env::args().skip(1).eq(["--manual"]) {
@@ -32,6 +32,8 @@ fn main() {
         .expect("Failed to start audio input");
 
     let dmx_controller = unsafe { DmxController::new() }.unwrap();
+
+    let labels = fixtures.iter().map(|fixture| fixture.label.clone()).collect();
 
     let fixture1_arc = Arc::new(fixtures.remove(0));
     let fixture2_arc = Arc::new(fixtures.remove(0));
@@ -73,8 +75,12 @@ fn main() {
     let handle = engine.start();
     handle.set_scene(scene);
 
+    // The show goes on without the portal, for example when its port is taken.
+    if let Err(err) = portal::run(labels, handle) {
+        eprintln!("Portal stopped: {err}");
+    }
     loop {
-        sleep(Duration::from_millis(100))
+        thread::park()
     }
 }
 

@@ -1,0 +1,15 @@
+[package]
+name = "fl-web"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = { version = "0.8.9", features = ["ws"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.1", features = ["net", "rt-multi-thread", "sync"] }
+
+[dev-dependencies]
+futures-util = "0.3"
+tokio = { version = "1.55.1", features = ["macros", "time"] }
+tokio-tungstenite = "0.30.0"
